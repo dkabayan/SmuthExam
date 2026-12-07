@@ -155,6 +155,20 @@ fn reload_moodle(app: tauri::AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn set_moodle_zoom(app: tauri::AppHandle, factor: f64) -> Result<(), String> {
+    let clamped = factor.clamp(0.5, 2.0);
+    #[cfg(not(target_os = "android"))]
+    if let Some(wv) = app.get_webview("moodle") {
+        wv.set_zoom(clamped).map_err(|e| e.to_string())?;
+    }
+    #[cfg(target_os = "android")]
+    if let Some(wv) = app.get_webview_window("moodle") {
+        let _ = wv.set_zoom(clamped);
+    }
+    Ok(())
+}
+
+#[tauri::command]
 fn set_exit_modal(app: tauri::AppHandle, state: State<AppState>, open: bool) -> Result<(), String> {
     *state.modal_open.lock().map_err(|e| e.to_string())? = open;
     layout_webviews(&app, open);
@@ -289,6 +303,7 @@ pub fn run() {
             save_app_settings,
             export_smuth_file,
             reload_moodle,
+            set_moodle_zoom,
             set_exit_modal,
             verify_exit_pin_and_quit,
         ])
@@ -477,17 +492,59 @@ pub fn run() {
                         if (document.hidden) {
                             hiddenAt = Date.now();
                         } else if (hiddenAt > 0) {
-                            const secs = Math.max(1, Math.round((Date.now() - hiddenAt) / 1000));
+                            const elapsedMs = Date.now() - hiddenAt;
                             hiddenAt = 0;
-                            if (!window.__smuthNativeFocusHandled) {
+                            if (elapsedMs >= 2000 && !window.__smuthNativeFocusHandled) {
+                                const secs = Math.max(1, Math.round(elapsedMs / 1000));
                                 window.__smuthReportViolation('focus_lost', secs);
                             }
                             window.__smuthNativeFocusHandled = false;
                         }
                     });
+                    let offlineSince = navigator.onLine ? 0 : Date.now();
+                    let offlineAlerted = false;
+                    function showOfflinePopup() {
+                        if (document.getElementById('smuth-offline-modal')) return;
+                        const overlay = document.createElement('div');
+                        overlay.id = 'smuth-offline-modal';
+                        overlay.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(15,23,42,0.82);display:flex;align-items:center;justify-content:center;padding:16px;font-family:sans-serif;';
+                        overlay.innerHTML = '<div style="max-width:400px;width:100%;background:#1e293b;color:#f8fafc;border:2px solid #ef4444;border-radius:12px;padding:20px;box-shadow:0 12px 32px rgba(0,0,0,0.5);">'
+                            + '<h3 style="margin:0 0 8px;color:#fca5a5;font-size:16px;">Peringatan: Koneksi Offline > 5 Menit</h3>'
+                            + '<p style="margin:0 0 14px;font-size:13px;line-height:1.5;color:#e2e8f0;">Koneksi internet Anda terputus lebih dari 5 menit. Jawaban ujian tidak dapat tersinkron ke server. Segera periksa jaringan/WiFi atau hubungi pengawas.</p>'
+                            + '<button id="smuth-offline-close" style="padding:8px 14px;border:0;border-radius:6px;background:#dc2626;color:#fff;font-weight:700;cursor:pointer;">Mengerti</button>'
+                            + '</div>';
+                        (document.body || document.documentElement).appendChild(overlay);
+                        const btn = document.getElementById('smuth-offline-close');
+                        if (btn) btn.onclick = () => overlay.remove();
+                    }
+                    function hideOfflinePopup() {
+                        const el = document.getElementById('smuth-offline-modal');
+                        if (el) el.remove();
+                    }
+                    window.addEventListener('offline', () => {
+                        if (!offlineSince) offlineSince = Date.now();
+                    });
+                    window.addEventListener('online', () => {
+                        offlineSince = 0;
+                        offlineAlerted = false;
+                        hideOfflinePopup();
+                        flushQueue();
+                    });
+                    setInterval(() => {
+                        if (!navigator.onLine) {
+                            if (!offlineSince) offlineSince = Date.now();
+                            if (!offlineAlerted && (Date.now() - offlineSince) >= 300000) {
+                                offlineAlerted = true;
+                                showOfflinePopup();
+                            }
+                        } else {
+                            offlineSince = 0;
+                            offlineAlerted = false;
+                            hideOfflinePopup();
+                        }
+                    }, 10000);
                     setTimeout(sendHeartbeat, 2000);
                     setInterval(sendHeartbeat, 15000);
-                    window.addEventListener('online', flushQueue);
                 })();
             "#;
 

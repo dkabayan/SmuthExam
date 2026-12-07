@@ -40,6 +40,7 @@ import java.security.MessageDigest
 
 class MainActivity : TauriActivity() {
   private var focusLostAtMs: Long = 0L
+  private var wasPaused: Boolean = false
   private var isExitDialogOpen: Boolean = false
   private var isPinGateDialogOpen: Boolean = false
   private var isExiting: Boolean = false
@@ -108,6 +109,9 @@ class MainActivity : TauriActivity() {
     if (wv != null && !webViewConfigured) {
       webViewConfigured = true
       wv.overScrollMode = View.OVER_SCROLL_NEVER
+      wv.settings.setSupportZoom(true)
+      wv.settings.builtInZoomControls = true
+      wv.settings.displayZoomControls = false
       wv.settings.userAgentString = buildUserAgent()
       if (prefs().contains("secret_token")) {
         wv.loadUrl(getMoodleUrl())
@@ -238,6 +242,16 @@ class MainActivity : TauriActivity() {
       layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
     }
 
+    val btnZoomOut = makeBarButton("-", "#1E293B") {
+      findWebView(window.decorView)?.let { wv ->
+        wv.settings.textZoom = (wv.settings.textZoom - 15).coerceIn(70, 200)
+      }
+    }
+    val btnZoomIn = makeBarButton("+", "#1E293B") {
+      findWebView(window.decorView)?.let { wv ->
+        wv.settings.textZoom = (wv.settings.textZoom + 15).coerceIn(70, 200)
+      }
+    }
     val btnReload = makeBarButton("Reload", "#1E293B") { findWebView(window.decorView)?.reload() }
     val btnSetting = makeBarButton("Setting", "#1E293B") { showSettingsAuthDialog(findWebView(window.decorView)) }
     val btnExit = makeBarButton("Exit", "#DC2626") { showExitPinDialog(findWebView(window.decorView)) }.apply {
@@ -245,6 +259,8 @@ class MainActivity : TauriActivity() {
     }
 
     bar.addView(title)
+    bar.addView(btnZoomOut)
+    bar.addView(btnZoomIn)
     bar.addView(btnReload)
     bar.addView(btnSetting)
     bar.addView(btnExit)
@@ -487,7 +503,7 @@ class MainActivity : TauriActivity() {
   override fun onUserLeaveHint() {
     super.onUserLeaveHint()
     if (isExiting) return
-    if (!isExitDialogOpen && !isPinGateDialogOpen) {
+    if (!isExitDialogOpen && !isPinGateDialogOpen && !isAppPinned()) {
       val wv = findWebView(window.decorView)
       clearSessionAndExit(wv)
     }
@@ -501,12 +517,20 @@ class MainActivity : TauriActivity() {
     if (rootContent != null && rootContent.findViewWithTag<View>("SMUTH_SHELL") == null) {
       attachNativeToolbar()
     }
-    if (focusLostAtMs > 0L) {
-      val secs = ((System.currentTimeMillis() - focusLostAtMs) / 1000L).coerceAtLeast(0L)
+    if (wasPaused && focusLostAtMs > 0L) {
+      val elapsedMs = System.currentTimeMillis() - focusLostAtMs
       focusLostAtMs = 0L
-      val eventType = if (!isAppPinned()) "unpinned" else "focus_lost"
-      dispatchViolationToWebView(eventType, secs)
+      wasPaused = false
+      val pinned = isAppPinned()
+      if (!pinned || elapsedMs >= 2000L) {
+        val secs = (elapsedMs / 1000L).coerceAtLeast(1L)
+        val eventType = if (!pinned) "unpinned" else "focus_lost"
+        dispatchViolationToWebView(eventType, secs)
+      }
       tryStartLockTask()
+    } else {
+      focusLostAtMs = 0L
+      wasPaused = false
     }
     schedulePinCheck(1000L)
   }
@@ -514,8 +538,11 @@ class MainActivity : TauriActivity() {
   override fun onPause() {
     super.onPause()
     if (isExiting) return
-    if (!isExitDialogOpen && !isPinGateDialogOpen && focusLostAtMs == 0L) {
-      focusLostAtMs = System.currentTimeMillis()
+    if (!isExitDialogOpen && !isPinGateDialogOpen) {
+      wasPaused = true
+      if (focusLostAtMs == 0L) {
+        focusLostAtMs = System.currentTimeMillis()
+      }
     }
   }
 
@@ -525,8 +552,6 @@ class MainActivity : TauriActivity() {
     if (hasFocus) {
       enableImmersiveMode()
       schedulePinCheck(700L)
-    } else if (!isExitDialogOpen && !isPinGateDialogOpen && focusLostAtMs == 0L) {
-      focusLostAtMs = System.currentTimeMillis()
     }
   }
 

@@ -1,6 +1,9 @@
 const { invoke } = window.__TAURI__.core;
 
 const btnReload = document.getElementById("btn-reload");
+const btnZoomOut = document.getElementById("btn-zoom-out");
+const btnZoomIn = document.getElementById("btn-zoom-in");
+const zoomLabel = document.getElementById("zoom-label");
 const btnExit = document.getElementById("btn-exit");
 const exitModal = document.getElementById("exit-modal");
 const pinInput = document.getElementById("pin-input");
@@ -248,7 +251,19 @@ async function exportSmuth() {
   }
 }
 
+let currentZoom = 1.0;
+
+async function applyZoom(nextZoom) {
+  currentZoom = Math.min(1.8, Math.max(0.6, Math.round(nextZoom * 10) / 10));
+  if (zoomLabel) zoomLabel.textContent = `${Math.round(currentZoom * 100)}%`;
+  try {
+    await invoke("set_moodle_zoom", { factor: currentZoom });
+  } catch (_) {}
+}
+
 btnReload.addEventListener("click", () => invoke("reload_moodle"));
+if (btnZoomOut) btnZoomOut.addEventListener("click", () => applyZoom(currentZoom - 0.1));
+if (btnZoomIn) btnZoomIn.addEventListener("click", () => applyZoom(currentZoom + 0.1));
 btnWifi.addEventListener("click", openWifiModal);
 btnRefreshWifi.addEventListener("click", () => refreshWifi(false));
 btnCloseWifi.addEventListener("click", closeWifiModal);

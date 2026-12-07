@@ -38,10 +38,6 @@ mod imp {
     static mut KEYBOARD_HOOK: HHOOK = HHOOK(std::ptr::null_mut());
     static EXIT_SHORTCUT_CB: OnceLock<Mutex<Option<Box<dyn Fn() + Send + Sync>>>> = OnceLock::new();
 
-    static CTRL_DOWN: AtomicBool = AtomicBool::new(false);
-    static ALT_DOWN: AtomicBool = AtomicBool::new(false);
-    static SHIFT_DOWN: AtomicBool = AtomicBool::new(false);
-
     static SHORTCUT_CTRL: AtomicBool = AtomicBool::new(true);
     static SHORTCUT_ALT: AtomicBool = AtomicBool::new(true);
     static SHORTCUT_SHIFT: AtomicBool = AtomicBool::new(false);
@@ -180,37 +176,22 @@ mod imp {
         if code >= 0 && HOOK_ACTIVE.load(Ordering::Relaxed) {
             let msg = wparam.0 as u32;
             let is_down = matches!(msg, WM_KEYDOWN | WM_SYSKEYDOWN);
-            let is_up = matches!(msg, WM_KEYUP | WM_SYSKEYUP);
-            if is_down || is_up {
+            if is_down {
                 let kb = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
                 let vk = kb.vkCode as u16;
 
-                if matches!(vk, x if x == VK_CONTROL.0 || x == VK_LCONTROL.0 || x == VK_RCONTROL.0) {
-                    CTRL_DOWN.store(is_down, Ordering::Relaxed);
-                }
-                if matches!(vk, x if x == VK_MENU.0 || x == VK_LMENU.0 || x == VK_RMENU.0) {
-                    ALT_DOWN.store(is_down, Ordering::Relaxed);
-                }
-                if matches!(vk, x if x == VK_SHIFT.0 || x == VK_LSHIFT.0 || x == VK_RSHIFT.0) {
-                    SHIFT_DOWN.store(is_down, Ordering::Relaxed);
-                }
-
-                let ctrl_down = CTRL_DOWN.load(Ordering::Relaxed)
-                    || is_key_down(VK_CONTROL.0)
+                let ctrl_down = is_key_down(VK_CONTROL.0)
                     || is_key_down(VK_LCONTROL.0)
                     || is_key_down(VK_RCONTROL.0);
-                let alt_down = ALT_DOWN.load(Ordering::Relaxed)
-                    || (kb.flags.0 & 0x20) != 0
+                let alt_down = (kb.flags.0 & 0x20) != 0
                     || is_key_down(VK_MENU.0)
                     || is_key_down(VK_LMENU.0)
                     || is_key_down(VK_RMENU.0);
-                let shift_down = SHIFT_DOWN.load(Ordering::Relaxed)
-                    || is_key_down(VK_SHIFT.0)
+                let shift_down = is_key_down(VK_SHIFT.0)
                     || is_key_down(VK_LSHIFT.0)
                     || is_key_down(VK_RSHIFT.0);
 
-                if is_down
-                    && ctrl_down == SHORTCUT_CTRL.load(Ordering::Relaxed)
+                if ctrl_down == SHORTCUT_CTRL.load(Ordering::Relaxed)
                     && alt_down == SHORTCUT_ALT.load(Ordering::Relaxed)
                     && shift_down == SHORTCUT_SHIFT.load(Ordering::Relaxed)
                     && vk == SHORTCUT_VK.load(Ordering::Relaxed)
