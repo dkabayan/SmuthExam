@@ -1,0 +1,8 @@
+{
+  "moodle_url": "https://elearning.smaplusmuthahhari.sch.id",
+  "secret_token": "CHANGE_ME_TO_MATCH_MOODLE",
+  "exit_pin": "123456",
+  "app_version": "1.0.1",
+  "lockdown": true,
+  "allowed_ssids": []
+}

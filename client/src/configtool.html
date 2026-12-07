@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SmuthConfigTool</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #0f172a;
+      color: #f8fafc;
+      padding: 20px;
+    }
+    .wrap { max-width: 620px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+    h1 { font-size: 18px; color: #38bdf8; }
+    .sub { font-size: 12px; color: #94a3b8; }
+    .card {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 10px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #cbd5e1; }
+    input[type="text"] {
+      padding: 8px 10px;
+      border-radius: 6px;
+      border: 1px solid #475569;
+      background: #0f172a;
+      color: #f8fafc;
+      font-size: 13px;
+    }
+    .row { display: flex; gap: 8px; align-items: flex-end; }
+    .row > label { flex: 1; }
+    .btn {
+      border: 1px solid #475569;
+      background: #334155;
+      color: #f8fafc;
+      padding: 8px 12px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn:hover { background: #475569; }
+    .btn-primary { background: #0284c7; border-color: #0369a1; }
+    .btn-primary:hover { background: #0369a1; }
+    .btn-success { background: #16a34a; border-color: #15803d; }
+    .btn-success:hover { background: #15803d; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .status { font-size: 12px; color: #4ade80; min-height: 18px; }
+    .status.err { color: #f87171; }
+    .check { flex-direction: row; align-items: center; gap: 8px; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div>
+      <h1>SmuthConfigTool</h1>
+      <p class="sub">Buat &amp; edit file konfigurasi <code>.smb</code> (double-click di PC siswa) atau link Android.</p>
+    </div>
+
+    <div class="card">
+      <div class="actions">
+        <label class="btn" style="flex-direction:row;align-items:center;gap:6px;width:auto;">
+          Buka File .smb / .json
+          <input id="file-open" type="file" accept=".smb,.json" style="display:none;" />
+        </label>
+      </div>
+
+      <label>URL Server Moodle
+        <input id="f-url" type="text" placeholder="https://elearning.smaplusmuthahhari.sch.id" />
+      </label>
+
+      <div class="row">
+        <label>Secret Token (harus sama dengan Moodle)
+          <input id="f-token" type="text" />
+        </label>
+        <button id="btn-gen-token" class="btn" type="button">Generate Token</button>
+      </div>
+
+      <div class="row">
+        <label>PIN Pengawas (Exit / Setting)
+          <input id="f-pin" type="text" placeholder="123456" />
+        </label>
+        <label>Versi Minimum App
+          <input id="f-ver" type="text" value="1.0" />
+        </label>
+      </div>
+
+      <label>Allowed WiFi SSIDs (pisahkan koma, kosong = bebas)
+        <input id="f-ssids" type="text" placeholder="WIFI-UJIAN-1, LAB-1" />
+      </label>
+
+      <label class="check">
+        <input id="f-lockdown" type="checkbox" checked />
+        Aktifkan Mode Lockdown (Fullscreen, Keyboard Hook, Anti-RDP/VM)
+      </label>
+
+      <label>Nama File Output (.smb)
+        <input id="f-filename" type="text" value="smuthexam-config" />
+      </label>
+
+      <div class="actions">
+        <button id="btn-save-download" class="btn btn-primary" type="button">Simpan File .smb</button>
+        <button id="btn-save-desktop" class="btn" type="button">Simpan ke Desktop</button>
+        <button id="btn-apply-pc" class="btn btn-success" type="button">Terapkan ke PC Ini</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <label>Link Konfigurasi Android (<code>smuthexam://</code>)
+        <div class="row">
+          <input id="f-deeplink" type="text" readonly style="flex:1;" />
+          <button id="btn-copy-link" class="btn" type="button">Copy Link</button>
+        </div>
+      </label>
+      <p id="status" class="status"></p>
+    </div>
+  </div>
+
+  <script src="configtool.js"></script>
+</body>
+</html>

@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SmuthExam Toolbar</title>
+  <link rel="stylesheet" href="toolbar.css" />
+</head>
+<body>
+  <header class="toolbar">
+    <div class="left">
+      <span class="brand">SmuthExam</span>
+      <button id="btn-reload" class="btn" title="Muat ulang">&#x21bb; Reload</button>
+    </div>
+    <div class="right">
+      <button id="btn-wifi" class="pill wifi" title="Pilih Access Point">WiFi: --</button>
+      <span id="net-status" class="pill online">Online</span>
+      <span id="battery-status" class="pill">--%</span>
+      <span id="clock" class="clock">--:--:--</span>
+      <button id="btn-settings" class="btn" title="Pengaturan">&#x2699; Setting</button>
+      <button id="btn-exit" class="btn btn-exit">Exit</button>
+    </div>
+  </header>
+
+  <div id="exit-modal" class="modal hidden">
+    <div class="modal-card">
+      <h3>Keluar dari SmuthExam</h3>
+      <p>Masukkan PIN Pengawas untuk menutup aplikasi. Sesi ujian akan dihapus.</p>
+      <input id="pin-input" type="password" inputmode="numeric" placeholder="PIN Pengawas" autocomplete="off" />
+      <p id="pin-error" class="error hidden">PIN salah.</p>
+      <div class="modal-actions">
+        <button id="btn-cancel-exit" class="btn">Batal</button>
+        <button id="btn-confirm-exit" class="btn btn-exit">Keluar</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="wifi-modal" class="modal hidden">
+    <div class="modal-card">
+      <h3>Pilih Access Point (WiFi)</h3>
+      <p id="wifi-current">Terhubung: --</p>
+      <p id="wifi-warning" class="error hidden">WiFi saat ini tidak diizinkan. Pilih Access Point ujian:</p>
+      <div id="wifi-list" class="wifi-list"></div>
+      <div class="modal-actions">
+        <button id="btn-refresh-wifi" class="btn">Refresh</button>
+        <button id="btn-close-wifi" class="btn">Tutup</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="settings-modal" class="modal hidden">
+    <div class="modal-card" style="width:420px;">
+      <h3>Pengaturan SmuthExam</h3>
+      <div id="settings-auth">
+        <p>Masukkan PIN Pengawas untuk membuka pengaturan:</p>
+        <input id="settings-pin-input" type="password" inputmode="numeric" placeholder="PIN Pengawas" autocomplete="off" />
+        <p id="settings-auth-err" class="error hidden">PIN salah.</p>
+        <div class="modal-actions">
+          <button id="btn-cancel-settings-auth" class="btn">Batal</button>
+          <button id="btn-unlock-settings" class="btn">Buka</button>
+        </div>
+      </div>
+      <div id="settings-form" class="hidden" style="display:flex;flex-direction:column;gap:8px;">
+        <label class="field-lbl">URL Moodle <input id="cfg-url" type="text" /></label>
+        <label class="field-lbl">Secret Token <input id="cfg-token" type="text" /></label>
+        <label class="field-lbl">PIN Pengawas (Exit/Setting) <input id="cfg-pin" type="text" /></label>
+        <label class="field-lbl">Allowed WiFi SSIDs (pisahkan koma, kosong = bebas) <input id="cfg-ssids" type="text" placeholder="WIFI-UJIAN-1, LAB-1" /></label>
+        <label class="field-lbl">Shortcut Keluar (klik lalu tekan kombinasi tombol) <input id="cfg-shortcut" type="text" placeholder="Ctrl+Alt+B" /></label>
+        <label style="font-size:12px;display:flex;align-items:center;gap:6px;"><input id="cfg-lockdown" type="checkbox" /> Aktifkan Mode Lockdown</label>
+        <p id="settings-save-msg" class="error hidden"></p>
+        <div class="modal-actions">
+          <button id="btn-export-smuth" class="btn" title="Simpan file .smb ke Desktop">Export .smb</button>
+          <button id="btn-close-settings" class="btn">Tutup</button>
+          <button id="btn-save-settings" class="btn" style="background:#0284c7;border-color:#0369a1;">Simpan</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="toolbar.js"></script>
+</body>
+</html>

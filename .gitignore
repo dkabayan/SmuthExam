@@ -1,0 +1,26 @@
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Rust / Tauri
+client/target/
+client/src-tauri/target/
+client/node_modules/
+client/dist/
+client/src-tauri/gen/android/app/src/main/jniLibs/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+
+# Build & Secrets
+*.smuth
+*.smb
+*.exe
+*.msi
+*.apk
+*.aab
+*.idsig
+.env
