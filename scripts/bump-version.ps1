@@ -1,8 +1,12 @@
 param(
-    [ValidateSet("patch", "minor", "major")]
+    [ValidateSet("patch", "minor", "major", "single", "both")]
     [string]$Bump = "patch",
     [string]$Version = ""
 )
+
+# Konvensi versi SmuthExam:
+# - Perubahan pada Windows & Android sekaligus: -Bump both (atau minor) -> X.(Y+1).0 (mis. 1.0.7 -> 1.1.0)
+# - Perubahan pada satu aplikasi saja:       -Bump single (atau patch) -> X.Y.(Z+1) (mis. 1.1.0 -> 1.1.1)
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
@@ -23,9 +27,11 @@ if ([string]::IsNullOrWhiteSpace($Version)) {
     $min = [int]$parts[1]
     $pat = [int]$parts[2]
     switch ($Bump) {
-        "major" { $maj++; $min = 0; $pat = 0 }
-        "minor" { $min++; $pat = 0 }
-        "patch" { $pat++ }
+        "major"  { $maj++; $min = 0; $pat = 0 }
+        "minor"  { $min++; $pat = 0 }
+        "both"   { $min++; $pat = 0 }
+        "patch"  { $pat++ }
+        "single" { $pat++ }
     }
     $Version = "$maj.$min.$pat"
 }

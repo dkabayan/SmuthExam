@@ -130,5 +130,41 @@ function xmldb_quizaccess_smuthexam_upgrade(int $oldversion): bool {
         upgrade_plugin_savepoint(true, 2026112504, 'quizaccess', 'smuthexam');
     }
 
+    if ($oldversion < 2026120901) {
+        $table = new xmldb_table('quizaccess_smuthexam');
+        $mintime = new xmldb_field('mintime', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0', 'allowedips');
+        if (!$dbman->field_exists($table, $mintime)) {
+            $dbman->add_field($table, $mintime);
+        }
+
+        // Migrate any existing settings from standalone quizaccess_smuthmintime if installed.
+        $oldtable = new xmldb_table('quizaccess_smuthmintime');
+        if ($dbman->table_exists($oldtable)) {
+            $oldrecs = $DB->get_records('quizaccess_smuthmintime');
+            foreach ($oldrecs as $old) {
+                if ((int)$old->mintime <= 0) {
+                    continue;
+                }
+                $existing = $DB->get_record('quizaccess_smuthexam', ['quizid' => $old->quizid]);
+                if ($existing) {
+                    if (empty($existing->mintime)) {
+                        $existing->mintime = (int)$old->mintime;
+                        $DB->update_record('quizaccess_smuthexam', $existing);
+                    }
+                } else {
+                    $DB->insert_record('quizaccess_smuthexam', (object)[
+                        'quizid'          => $old->quizid,
+                        'requireapp'      => 0,
+                        'maxviolations'   => 0,
+                        'violationaction' => 'warn',
+                        'mintime'         => (int)$old->mintime,
+                    ]);
+                }
+            }
+        }
+
+        upgrade_plugin_savepoint(true, 2026120901, 'quizaccess', 'smuthexam');
+    }
+
     return true;
 }

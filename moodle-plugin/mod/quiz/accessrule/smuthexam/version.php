@@ -17,7 +17,7 @@
 defined('MOODLE_INTERNAL') || die();
 
 $plugin->component = 'quizaccess_smuthexam';
-$plugin->version   = 2026112506;
+$plugin->version   = 2026120901;
 $plugin->requires  = 2022112800; // Moodle 4.1 LTS.
 $plugin->maturity  = MATURITY_STABLE;
-$plugin->release   = '1.0.1';
+$plugin->release   = '1.1.0';

@@ -1,5 +1,6 @@
 mod config;
 mod lockdown_win;
+mod updater;
 
 use config::AppConfig;
 use serde::Serialize;
@@ -262,6 +263,10 @@ pub fn run() {
     let exit_shortcut = cfg.exit_shortcut.clone();
     let moodle_url = Url::parse(&cfg.moodle_url)
         .unwrap_or_else(|_| Url::parse("https://elearning.smaplusmuthahhari.sch.id").unwrap());
+
+    if updater::check_and_apply_update(&cfg.moodle_url) {
+        return;
+    }
 
     lockdown_win::clear_clipboard();
     lockdown_win::set_exit_shortcut(&exit_shortcut);

@@ -35,11 +35,16 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
+import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import java.security.MessageDigest
 
 class MainActivity : TauriActivity() {
@@ -91,6 +96,7 @@ class MainActivity : TauriActivity() {
     enableAutoDnd()
     enableDeviceOwnerLockTask()
     tryStartLockTask()
+    checkForUpdates()
 
     onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
       override fun handleOnBackPressed() {
@@ -648,6 +654,164 @@ class MainActivity : TauriActivity() {
       }
     } catch (_: Exception) {
     }
+  }
+
+  private fun checkForUpdates() {
+    Thread {
+      try {
+        val current = BuildConfig.VERSION_NAME
+        val base = getMoodleUrl().trimEnd('/')
+        var remoteVer = ""
+        var dlUrl = ""
+
+        if (base.isNotEmpty()) {
+          val raw = fetchHttpText("$base/mod/quiz/accessrule/smuthexam/update_check.php")
+          if (raw != null) {
+            val obj = JSONObject(raw)
+            remoteVer = obj.optString("version", "").trim()
+            dlUrl = obj.optString("android_url", "").trim()
+          }
+        }
+
+        if (remoteVer.isEmpty()) {
+          val ghRaw = fetchHttpText("https://api.github.com/repos/dkabayan/SmuthExam/releases/latest")
+          if (ghRaw != null) {
+            val obj = JSONObject(ghRaw)
+            remoteVer = obj.optString("tag_name", "").trim()
+            val assets = obj.optJSONArray("assets")
+            if (assets != null) {
+              for (i in 0 until assets.length()) {
+                val a = assets.getJSONObject(i)
+                val name = a.optString("name", "")
+                if (name.equals("smuthexam.apk", true) || name.endsWith(".apk", true)) {
+                  dlUrl = a.optString("browser_download_url", "")
+                  break
+                }
+              }
+            }
+            if (dlUrl.isEmpty()) {
+              dlUrl = "https://github.com/dkabayan/SmuthExam/releases/latest/download/smuthexam.apk"
+            }
+          }
+        }
+
+        if (remoteVer.isNotEmpty() && dlUrl.isNotEmpty() && isNewerVersion(remoteVer, current)) {
+          val cleanVer = remoteVer.trimStart('v', 'V')
+          runOnUiThread {
+            if (isFinishing || isDestroyed || isExiting) return@runOnUiThread
+            AlertDialog.Builder(this)
+              .setTitle("Pembaruan Tersedia (v$cleanVer)")
+              .setMessage("Versi baru SmuthExam tersedia (saat ini v$current). Pengaturan Anda akan tetap tersimpan.\n\nUnduh dan perbarui sekarang?")
+              .setPositiveButton("Perbarui") { d, _ ->
+                d.dismiss()
+                downloadAndInstallApk(dlUrl)
+              }
+              .setNegativeButton("Nanti") { d, _ -> d.dismiss() }
+              .show()
+          }
+        }
+      } catch (_: Exception) {
+      }
+    }.start()
+  }
+
+  private fun isNewerVersion(remote: String, current: String): Boolean {
+    fun parse(v: String): List<Int> = v.trim().trimStart('v', 'V').split('.').map {
+      it.substringBefore('-').toIntOrNull() ?: 0
+    }
+    val r = parse(remote)
+    val c = parse(current)
+    val len = maxOf(r.size, c.size)
+    for (i in 0 until len) {
+      val rv = r.getOrElse(i) { 0 }
+      val cv = c.getOrElse(i) { 0 }
+      if (rv > cv) return true
+      if (rv < cv) return false
+    }
+    return false
+  }
+
+  private fun openConnectionFollowingRedirects(urlStr: String): HttpURLConnection? {
+    var cur = urlStr
+    for (hop in 0 until 5) {
+      val conn = (URL(cur).openConnection() as? HttpURLConnection) ?: return null
+      conn.connectTimeout = 5000
+      conn.readTimeout = 60000
+      conn.instanceFollowRedirects = false
+      conn.setRequestProperty("User-Agent", "SmuthExam-Updater")
+      val code = conn.responseCode
+      if (code in 300..399) {
+        val loc = conn.getHeaderField("Location")
+        conn.disconnect()
+        if (loc.isNullOrBlank()) return null
+        cur = loc
+        continue
+      }
+      return conn
+    }
+    return null
+  }
+
+  private fun fetchHttpText(urlStr: String): String? {
+    return try {
+      val conn = openConnectionFollowingRedirects(urlStr) ?: return null
+      conn.readTimeout = 4000
+      if (conn.responseCode !in 200..299) {
+        conn.disconnect()
+        return null
+      }
+      val text = conn.inputStream.bufferedReader().use { it.readText() }
+      conn.disconnect()
+      text
+    } catch (_: Exception) {
+      null
+    }
+  }
+
+  private fun downloadAndInstallApk(dlUrl: String) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+      Toast.makeText(this, "Izinkan pemasangan dari sumber ini, lalu buka ulang aplikasi", Toast.LENGTH_LONG).show()
+      try {
+        startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+      } catch (_: Exception) {
+      }
+      return
+    }
+    Toast.makeText(this, "Mengunduh pembaruan SmuthExam...", Toast.LENGTH_SHORT).show()
+    Thread {
+      try {
+        val conn = openConnectionFollowingRedirects(dlUrl) ?: throw IllegalStateException("No connection")
+        if (conn.responseCode !in 200..299) {
+          conn.disconnect()
+          throw IllegalStateException("HTTP ${conn.responseCode}")
+        }
+        val outFile = File(cacheDir, "smuthexam-update.apk")
+        conn.inputStream.use { inp ->
+          FileOutputStream(outFile).use { out ->
+            inp.copyTo(out)
+          }
+        }
+        conn.disconnect()
+        if (outFile.length() < 100_000L) throw IllegalStateException("Invalid APK")
+
+        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", outFile)
+        runOnUiThread {
+          try {
+            stopLockTask()
+          } catch (_: Exception) {
+          }
+          val installIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+          }
+          startActivity(installIntent)
+        }
+      } catch (_: Exception) {
+        runOnUiThread {
+          Toast.makeText(this, "Gagal mengunduh pembaruan", Toast.LENGTH_LONG).show()
+        }
+      }
+    }.start()
   }
 
   private fun tryStartLockTask() {

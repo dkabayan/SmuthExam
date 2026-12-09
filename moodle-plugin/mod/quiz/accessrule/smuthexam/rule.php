@@ -39,7 +39,9 @@ class quizaccess_smuthexam extends quizaccess_smuthexam_base {
      */
     public static function make($quizobj, $timenow, $canignoretimelimits) {
         $quiz = $quizobj->get_quiz();
-        if (empty($quiz->smuthexam_requireapp)) {
+        $hasapp = !empty($quiz->smuthexam_requireapp);
+        $hasmintime = !empty($quiz->smuthexam_mintime) && (int)$quiz->smuthexam_mintime > 0;
+        if (!$hasapp && !$hasmintime) {
             return null;
         }
         return new self($quizobj, $timenow);
@@ -116,6 +118,14 @@ class quizaccess_smuthexam extends quizaccess_smuthexam_base {
         $mform->setType('smuthexam_allowedips', PARAM_TEXT);
         $mform->addHelpButton('smuthexam_allowedips', 'allowedips', 'quizaccess_smuthexam');
         $mform->hideIf('smuthexam_allowedips', 'smuthexam_requireapp', 'eq', 0);
+
+        $mform->addElement(
+            'duration',
+            'smuthexam_mintime',
+            get_string('mintime', 'quizaccess_smuthexam'),
+            ['optional' => true, 'defaultunit' => MINSECS]
+        );
+        $mform->addHelpButton('smuthexam_mintime', 'mintime', 'quizaccess_smuthexam');
     }
 
     /**
@@ -131,6 +141,14 @@ class quizaccess_smuthexam extends quizaccess_smuthexam_base {
         if (!empty($data['smuthexam_requireapp']) && !empty($data['seb_requiresafeexambrowser'])) {
             $errors['smuthexam_requireapp'] = get_string('error_seb_conflict', 'quizaccess_smuthexam');
         }
+        if (!empty($data['smuthexam_mintime'])) {
+            $mintime = (int)$data['smuthexam_mintime'];
+            if ($mintime < 0) {
+                $errors['smuthexam_mintime'] = get_string('error_negative', 'quizaccess_smuthexam');
+            } else if (!empty($data['timelimit']) && $mintime >= (int)$data['timelimit']) {
+                $errors['smuthexam_mintime'] = get_string('error_exceedstimelimit', 'quizaccess_smuthexam');
+            }
+        }
         return $errors;
     }
 
@@ -143,9 +161,10 @@ class quizaccess_smuthexam extends quizaccess_smuthexam_base {
         global $DB;
 
         $requireapp = empty($quiz->smuthexam_requireapp) ? 0 : 1;
+        $mintime = max(0, (int)($quiz->smuthexam_mintime ?? 0));
         $record = $DB->get_record('quizaccess_smuthexam', ['quizid' => $quiz->id]);
 
-        if (!$requireapp) {
+        if (!$requireapp && $mintime <= 0) {
             if ($record) {
                 $DB->delete_records('quizaccess_smuthexam', ['quizid' => $quiz->id]);
             }
@@ -154,18 +173,18 @@ class quizaccess_smuthexam extends quizaccess_smuthexam_base {
 
         $secrettoken = (string)get_config('quizaccess_smuthexam', 'secrettoken');
         $quizkey = null;
-        if (!empty($quiz->smuthexam_usequizkey) && $secrettoken !== '') {
+        if ($requireapp && !empty($quiz->smuthexam_usequizkey) && $secrettoken !== '') {
             $quizkey = substr(hash_hmac('sha256', (string)$quiz->id, $secrettoken), 0, 32);
         }
 
         $exitpinhash = $record ? $record->exitpinhash : null;
-        if (!empty($quiz->smuthexam_exitpin)) {
+        if ($requireapp && !empty($quiz->smuthexam_exitpin)) {
             $exitpinhash = password_hash(trim((string)$quiz->smuthexam_exitpin), PASSWORD_BCRYPT);
         }
 
         $data = (object)[
             'quizid'          => $quiz->id,
-            'requireapp'      => 1,
+            'requireapp'      => $requireapp,
             'maxviolations'   => max(0, (int)($quiz->smuthexam_maxviolations ?? 0)),
             'violationaction' => in_array($quiz->smuthexam_violationaction ?? 'warn', ['warn', 'lock', 'autosubmit'], true)
                 ? $quiz->smuthexam_violationaction
@@ -173,6 +192,7 @@ class quizaccess_smuthexam extends quizaccess_smuthexam_base {
             'quizkey'         => $quizkey,
             'exitpinhash'     => $exitpinhash,
             'allowedips'      => substr(trim((string)($quiz->smuthexam_allowedips ?? '')), 0, 255),
+            'mintime'         => $mintime,
         ];
 
         if ($record) {
@@ -207,6 +227,7 @@ class quizaccess_smuthexam extends quizaccess_smuthexam_base {
             'smuthexam.quizkey AS smuthexam_quizkey, ' .
             'smuthexam.exitpinhash AS smuthexam_exitpinhash, ' .
             'smuthexam.allowedips AS smuthexam_allowedips, ' .
+            'smuthexam.mintime AS smuthexam_mintime, ' .
             'CASE WHEN smuthexam.quizkey IS NOT NULL AND smuthexam.quizkey <> \'\' THEN 1 ELSE 0 END AS smuthexam_usequizkey',
             'LEFT JOIN {quizaccess_smuthexam} smuthexam ON smuthexam.quizid = quiz.id',
             [],
@@ -219,9 +240,16 @@ class quizaccess_smuthexam extends quizaccess_smuthexam_base {
      * @return array
      */
     public function description() {
-        $lines = [get_string('quizdescription', 'quizaccess_smuthexam')];
+        $lines = [];
+        if (!empty($this->quiz->smuthexam_requireapp)) {
+            $lines[] = get_string('quizdescription', 'quizaccess_smuthexam');
+        }
+        $mintime = isset($this->quiz->smuthexam_mintime) ? (int)$this->quiz->smuthexam_mintime : 0;
+        if ($mintime > 0) {
+            $lines[] = get_string('mintimedescription', 'quizaccess_smuthexam', format_time($mintime));
+        }
         $context = $this->quizobj->get_context();
-        if (has_capability('quizaccess/smuthexam:viewreport', $context)) {
+        if (!empty($this->quiz->smuthexam_requireapp) && has_capability('quizaccess/smuthexam:viewreport', $context)) {
             $cmid = $this->quizobj->get_cmid();
             $dashurl = new moodle_url('/mod/quiz/accessrule/smuthexam/dashboard.php', ['id' => $cmid]);
             $repurl = new moodle_url('/mod/quiz/accessrule/smuthexam/report.php', ['id' => $cmid]);
@@ -240,6 +268,9 @@ class quizaccess_smuthexam extends quizaccess_smuthexam_base {
      * @return string|false
      */
     public function prevent_access() {
+        if (empty($this->quiz->smuthexam_requireapp)) {
+            return false;
+        }
         $context = $this->quizobj->get_context();
         if (has_capability('mod/quiz:preview', $context) && !self::is_viewing_as_student()) {
             // Teachers/admins with preview capability bypass client lock only when not previewing as student.
@@ -447,6 +478,47 @@ class quizaccess_smuthexam extends quizaccess_smuthexam_base {
         ];
 
         return true;
+    }
+
+    /**
+     * Lock the "Submit all and finish" button on summary.php until minimum duration elapses.
+     *
+     * @param moodle_page $page
+     */
+    public function setup_attempt_page($page) {
+        global $DB;
+
+        if ($page->pagetype !== 'mod-quiz-summary') {
+            return;
+        }
+        if ($this->quizobj->is_preview_user()) {
+            return;
+        }
+        $mintime = isset($this->quiz->smuthexam_mintime) ? (int)$this->quiz->smuthexam_mintime : 0;
+        if ($mintime <= 0) {
+            return;
+        }
+        $attemptid = optional_param('attempt', 0, PARAM_INT);
+        if (!$attemptid) {
+            return;
+        }
+        $attempt = $DB->get_record('quiz_attempts', ['id' => $attemptid], 'id, timestart, state, preview');
+        if (!$attempt || $attempt->state !== 'inprogress' || !empty($attempt->preview)) {
+            return;
+        }
+        $unlocktime = (int)$attempt->timestart + $mintime;
+        if (!empty($this->quiz->timeclose) && (int)$this->quiz->timeclose < $unlocktime) {
+            $unlocktime = (int)$this->quiz->timeclose;
+        }
+        $remaining = $unlocktime - time();
+        if ($remaining > 0) {
+            $page->requires->js_call_amd('quizaccess_smuthexam/locksubmit', 'init', [[
+                'remaining'       => $remaining,
+                'lockedMessage'   => get_string('lockedmessage', 'quizaccess_smuthexam'),
+                'unlockedMessage' => get_string('unlockedmessage', 'quizaccess_smuthexam'),
+                'waitLabel'       => get_string('waitlabel', 'quizaccess_smuthexam'),
+            ]]);
+        }
     }
 
     /**

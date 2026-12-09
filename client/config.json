@@ -3,7 +3,7 @@
   "secret_token": "CHANGE_ME_TO_MATCH_MOODLE",
   "exit_pin": "123456",
   "settings_pin": "654321",
-  "app_version": "1.0.7",
+  "app_version": "1.1.0",
   "lockdown": true,
   "allowed_ssids": []
 }
