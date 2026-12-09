@@ -29,6 +29,6 @@ $ghbase = 'https://github.com/dkabayan/SmuthExam/releases/latest/download';
 
 echo json_encode([
     'version'     => $minver,
-    'windows_url' => $winurl !== '' ? $winurl : ($ghbase . '/SmuthExam-setup.exe'),
+    'windows_url' => $winurl !== '' ? $winurl : ($ghbase . '/smuthexam.exe'),
     'android_url' => $andurl !== '' ? $andurl : ($ghbase . '/smuthexam.apk'),
 ], JSON_UNESCAPED_SLASHES);

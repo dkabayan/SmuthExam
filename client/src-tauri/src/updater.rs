@@ -12,7 +12,7 @@ mod imp {
     const CREATE_NO_WINDOW: u32 = 0x08000000;
     const GH_API_LATEST: &str = "https://api.github.com/repos/dkabayan/SmuthExam/releases/latest";
     const GH_FALLBACK_EXE: &str =
-        "https://github.com/dkabayan/SmuthExam/releases/latest/download/SmuthExam-setup.exe";
+        "https://github.com/dkabayan/SmuthExam/releases/latest/download/smuthexam.exe";
 
     fn parse_semver(v: &str) -> Option<(u64, u64, u64)> {
         let clean = v.trim().trim_start_matches(['v', 'V']);
@@ -73,8 +73,7 @@ mod imp {
             if let Some(assets) = v["assets"].as_array() {
                 for a in assets {
                     let name = a["name"].as_str().unwrap_or("");
-                    if name.eq_ignore_ascii_case("SmuthExam-setup.exe") || name.ends_with("-setup.exe")
-                    {
+                    if name.eq_ignore_ascii_case("smuthexam.exe") {
                         if let Some(u) = a["browser_download_url"].as_str() {
                             dl = u.to_string();
                             break;
@@ -138,7 +137,7 @@ mod imp {
             return false;
         }
 
-        let target = std::env::temp_dir().join(format!("SmuthExam-setup-{clean_ver}.exe"));
+        let target = std::env::temp_dir().join(format!("smuthexam-update-{clean_ver}.exe"));
         let target_str = target.to_string_lossy().to_string();
         let dl_ok = Command::new("curl.exe")
             .args(["-fL", "--max-time", "120", "-o", &target_str, &dl_url])
@@ -159,8 +158,21 @@ mod imp {
             return false;
         }
 
-        if Command::new(&target).spawn().is_ok() {
-            return true;
+        if let Ok(cur_exe) = std::env::current_exe() {
+            let cur_str = cur_exe.to_string_lossy().to_string();
+            let bat_path = std::env::temp_dir().join("smuthexam-selfupdate.bat");
+            let bat = format!(
+                "@echo off\r\nping 127.0.0.1 -n 2 > nul\r\ncopy /Y \"{target_str}\" \"{cur_str}\" > nul\r\ndel /Q \"{target_str}\" > nul\r\nstart \"\" \"{cur_str}\"\r\ndel \"%~f0\"\r\n"
+            );
+            if std::fs::write(&bat_path, bat).is_ok()
+                && Command::new("cmd")
+                    .args(["/C", &bat_path.to_string_lossy()])
+                    .creation_flags(CREATE_NO_WINDOW)
+                    .spawn()
+                    .is_ok()
+            {
+                return true;
+            }
         }
 
         false

@@ -7,7 +7,7 @@
 ## Fitur Utama
 
 ### 1. Aplikasi Siswa (Client)
-- **Windows (`smuthexam.exe` & `SmuthExam-setup.exe`)**
+- **Windows (`smuthexam.exe` Portable)**
   - **Mode Lockdown**: memblokir `Win`, `Alt+Tab`, `Alt+F4`, `PrintScreen`, `F12` / DevTools, mem-blackout monitor sekunder, membersihkan clipboard, serta memblokir sesi Remote Desktop (RDP) dan aplikasi terlarang (AnyDesk, TeamViewer, OBS, Discord, dll.).
   - **Pembatasan WiFi (`allowed_ssids`)**: membatasi koneksi hanya ke Access Point ujian yang diizinkan.
   - **Shortcut Darurat**: `Ctrl + Alt + B` (dapat diubah di menu **Setting**) untuk membuka dialog Exit PIN jika tombol toolbar tidak terlihat.
@@ -57,10 +57,10 @@ SmuthExam/
 .\scripts\bump-version.ps1 -Version 1.1.0
 ```
 
-### 2. Build Windows (`.exe` & NSIS Installer)
+### 2. Build Windows (Portable `smuthexam.exe`)
 ```powershell
 cd client
-npx tauri build --bundles nsis
+npx tauri build --no-bundle
 ```
 
 ### 3. Build Android (`.apk`, Universal ABI)
