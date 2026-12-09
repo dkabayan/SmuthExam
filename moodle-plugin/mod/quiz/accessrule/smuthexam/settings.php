@@ -86,6 +86,22 @@ if ($hassiteconfig) {
         PARAM_URL
     ));
 
+    $settings->add(new admin_setting_configtext(
+        'quizaccess_smuthexam/sha256_windows',
+        get_string('settings_sha256_windows', 'quizaccess_smuthexam'),
+        get_string('settings_sha256_windows_desc', 'quizaccess_smuthexam'),
+        '',
+        PARAM_ALPHANUM
+    ));
+
+    $settings->add(new admin_setting_configtext(
+        'quizaccess_smuthexam/sha256_android',
+        get_string('settings_sha256_android', 'quizaccess_smuthexam'),
+        get_string('settings_sha256_android_desc', 'quizaccess_smuthexam'),
+        '',
+        PARAM_ALPHANUM
+    ));
+
     $settings->add(new admin_setting_heading(
         'quizaccess_smuthexam/defaultsheading',
         get_string('settings_defaults', 'quizaccess_smuthexam'),

@@ -141,3 +141,7 @@ $string['error_exceedstimelimit'] = 'Minimum time before submit must be less tha
 $string['lockedmessage'] = 'You cannot submit this quiz yet. Minimum working time remaining:';
 $string['unlockedmessage'] = 'Minimum working time has been reached. You may now submit your quiz.';
 $string['waitlabel'] = 'Wait';
+$string['settings_sha256_windows'] = 'Windows SHA-256 hash (optional)';
+$string['settings_sha256_windows_desc'] = '64-character SHA-256 checksum of smuthexam.exe to verify auto-update integrity.';
+$string['settings_sha256_android'] = 'Android SHA-256 hash (optional)';
+$string['settings_sha256_android_desc'] = '64-character SHA-256 checksum of smuthexam.apk to verify auto-update integrity.';

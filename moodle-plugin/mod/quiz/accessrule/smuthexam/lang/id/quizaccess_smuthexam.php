@@ -141,3 +141,7 @@ $string['error_exceedstimelimit'] = 'Waktu minimal sebelum submit harus lebih ke
 $string['lockedmessage'] = 'Anda belum dapat mengumpulkan kuis ini. Sisa waktu minimal pengerjaan:';
 $string['unlockedmessage'] = 'Waktu minimal pengerjaan telah terpenuhi. Anda sekarang dapat mengumpulkan kuis.';
 $string['waitlabel'] = 'Tunggu';
+$string['settings_sha256_windows'] = 'Hash SHA-256 Windows (opsional)';
+$string['settings_sha256_windows_desc'] = 'Checksum SHA-256 (64 karakter hex) untuk memverifikasi integritas file smuthexam.exe saat auto-update.';
+$string['settings_sha256_android'] = 'Hash SHA-256 Android (opsional)';
+$string['settings_sha256_android_desc'] = 'Checksum SHA-256 (64 karakter hex) untuk memverifikasi integritas file smuthexam.apk saat auto-update.';

@@ -24,11 +24,15 @@ header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 $minver = trim((string)get_config('quizaccess_smuthexam', 'minappversion'));
 $winurl = trim((string)get_config('quizaccess_smuthexam', 'downloadurl_windows'));
 $andurl = trim((string)get_config('quizaccess_smuthexam', 'downloadurl_android'));
+$winsha = strtolower(trim((string)get_config('quizaccess_smuthexam', 'sha256_windows')));
+$andsha = strtolower(trim((string)get_config('quizaccess_smuthexam', 'sha256_android')));
 
 $ghbase = 'https://github.com/dkabayan/SmuthExam/releases/latest/download';
 
 echo json_encode([
-    'version'     => $minver,
-    'windows_url' => $winurl !== '' ? $winurl : ($ghbase . '/smuthexam.exe'),
-    'android_url' => $andurl !== '' ? $andurl : ($ghbase . '/smuthexam.apk'),
+    'version'        => $minver,
+    'windows_url'    => $winurl !== '' ? $winurl : ($ghbase . '/smuthexam.exe'),
+    'android_url'    => $andurl !== '' ? $andurl : ($ghbase . '/smuthexam.apk'),
+    'windows_sha256' => $winsha,
+    'android_sha256' => $andsha,
 ], JSON_UNESCAPED_SLASHES);

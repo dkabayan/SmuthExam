@@ -663,6 +663,7 @@ class MainActivity : TauriActivity() {
         val base = getMoodleUrl().trimEnd('/')
         var remoteVer = ""
         var dlUrl = ""
+        var expectedSha = ""
 
         if (base.isNotEmpty()) {
           val raw = fetchHttpText("$base/mod/quiz/accessrule/smuthexam/update_check.php")
@@ -670,6 +671,7 @@ class MainActivity : TauriActivity() {
             val obj = JSONObject(raw)
             remoteVer = obj.optString("version", "").trim()
             dlUrl = obj.optString("android_url", "").trim()
+            expectedSha = obj.optString("android_sha256", "").trim().lowercase()
           }
         }
 
@@ -678,6 +680,7 @@ class MainActivity : TauriActivity() {
           if (ghRaw != null) {
             val obj = JSONObject(ghRaw)
             remoteVer = obj.optString("tag_name", "").trim()
+            var sumsUrl = ""
             val assets = obj.optJSONArray("assets")
             if (assets != null) {
               for (i in 0 until assets.length()) {
@@ -685,18 +688,26 @@ class MainActivity : TauriActivity() {
                 val name = a.optString("name", "")
                 if (name.equals("smuthexam.apk", true) || name.endsWith(".apk", true)) {
                   dlUrl = a.optString("browser_download_url", "")
-                  break
+                } else if (name.equals("SHA256SUMS.txt", true)) {
+                  sumsUrl = a.optString("browser_download_url", "")
                 }
               }
             }
             if (dlUrl.isEmpty()) {
               dlUrl = "https://github.com/dkabayan/SmuthExam/releases/latest/download/smuthexam.apk"
             }
+            if (sumsUrl.isNotEmpty()) {
+              val sumsTxt = fetchHttpText(sumsUrl)
+              if (sumsTxt != null) {
+                expectedSha = parseSha256For(sumsTxt, "smuthexam.apk")
+              }
+            }
           }
         }
 
         if (remoteVer.isNotEmpty() && dlUrl.isNotEmpty() && isNewerVersion(remoteVer, current)) {
           val cleanVer = remoteVer.trimStart('v', 'V')
+          val shaToCheck = expectedSha
           runOnUiThread {
             if (isFinishing || isDestroyed || isExiting) return@runOnUiThread
             AlertDialog.Builder(this)
@@ -704,7 +715,7 @@ class MainActivity : TauriActivity() {
               .setMessage("Versi baru SmuthExam tersedia (saat ini v$current). Pengaturan Anda akan tetap tersimpan.\n\nUnduh dan perbarui sekarang?")
               .setPositiveButton("Perbarui") { d, _ ->
                 d.dismiss()
-                downloadAndInstallApk(dlUrl)
+                downloadAndInstallApk(dlUrl, shaToCheck)
               }
               .setNegativeButton("Nanti") { d, _ -> d.dismiss() }
               .show()
@@ -768,7 +779,34 @@ class MainActivity : TauriActivity() {
     }
   }
 
-  private fun downloadAndInstallApk(dlUrl: String) {
+  private fun parseSha256For(sumsTxt: String, fileName: String): String {
+    for (line in sumsTxt.lineSequence()) {
+      val parts = line.trim().split(Regex("\\s+"))
+      if (parts.size >= 2) {
+        val hash = parts[0].lowercase()
+        val name = parts[1].trimStart('*')
+        if (name.equals(fileName, ignoreCase = true) && hash.length == 64 && hash.all { it in '0'..'9' || it in 'a'..'f' }) {
+          return hash
+        }
+      }
+    }
+    return ""
+  }
+
+  private fun sha256FileHex(file: File): String {
+    val md = MessageDigest.getInstance("SHA-256")
+    file.inputStream().use { inp ->
+      val buf = ByteArray(8192)
+      while (true) {
+        val n = inp.read(buf)
+        if (n <= 0) break
+        md.update(buf, 0, n)
+      }
+    }
+    return md.digest().joinToString("") { "%02x".format(it) }
+  }
+
+  private fun downloadAndInstallApk(dlUrl: String, expectedSha: String) {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
       Toast.makeText(this, "Izinkan pemasangan dari sumber ini, lalu buka ulang aplikasi", Toast.LENGTH_LONG).show()
       try {
@@ -793,6 +831,17 @@ class MainActivity : TauriActivity() {
         }
         conn.disconnect()
         if (outFile.length() < 100_000L) throw IllegalStateException("Invalid APK")
+
+        if (expectedSha.length == 64) {
+          val actualSha = sha256FileHex(outFile)
+          if (!actualSha.equals(expectedSha, ignoreCase = true)) {
+            outFile.delete()
+            runOnUiThread {
+              Toast.makeText(this, "Verifikasi SHA-256 gagal! Pembaruan dibatalkan.", Toast.LENGTH_LONG).show()
+            }
+            return@Thread
+          }
+        }
 
         val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", outFile)
         runOnUiThread {

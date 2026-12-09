@@ -1,6 +1,7 @@
 #[cfg(windows)]
 mod imp {
     use serde_json::Value;
+    use sha2::{Digest, Sha256};
     use std::os::windows::process::CommandExt;
     use std::process::Command;
     use windows::core::PCWSTR;
@@ -31,7 +32,7 @@ mod imp {
         }
     }
 
-    fn fetch_json(url: &str) -> Option<Value> {
+    fn fetch_text(url: &str) -> Option<String> {
         let out = Command::new("curl.exe")
             .args([
                 "-fsSL",
@@ -47,10 +48,39 @@ mod imp {
         if !out.status.success() {
             return None;
         }
-        serde_json::from_slice::<Value>(&out.stdout).ok()
+        String::from_utf8(out.stdout).ok()
     }
 
-    fn fetch_latest_info(moodle_url: &str) -> Option<(String, String)> {
+    fn fetch_json(url: &str) -> Option<Value> {
+        let txt = fetch_text(url)?;
+        serde_json::from_str::<Value>(&txt).ok()
+    }
+
+    fn normalize_sha256(s: &str) -> Option<String> {
+        let clean = s.trim().to_ascii_lowercase();
+        if clean.len() == 64 && clean.bytes().all(|b| b.is_ascii_hexdigit()) {
+            Some(clean)
+        } else {
+            None
+        }
+    }
+
+    fn parse_sha256_for(sums_txt: &str, filename: &str) -> Option<String> {
+        for line in sums_txt.lines() {
+            let mut parts = line.split_whitespace();
+            let Some(hash) = parts.next() else { continue };
+            let Some(name) = parts.next() else { continue };
+            let trimmed_name = name.trim_start_matches('*');
+            if trimmed_name.eq_ignore_ascii_case(filename) {
+                if let Some(valid) = normalize_sha256(hash) {
+                    return Some(valid);
+                }
+            }
+        }
+        None
+    }
+
+    fn fetch_latest_info(moodle_url: &str) -> Option<(String, String, Option<String>)> {
         let base = moodle_url.trim_end_matches('/');
         if !base.is_empty() {
             let moodle_ep = format!("{base}/mod/quiz/accessrule/smuthexam/update_check.php");
@@ -61,8 +91,11 @@ mod imp {
                     .unwrap_or(GH_FALLBACK_EXE)
                     .trim()
                     .to_string();
+                let sha = v["windows_sha256"]
+                    .as_str()
+                    .and_then(normalize_sha256);
                 if !ver.is_empty() && !url.is_empty() {
-                    return Some((ver, url));
+                    return Some((ver, url, sha));
                 }
             }
         }
@@ -70,13 +103,17 @@ mod imp {
         if let Some(v) = fetch_json(GH_API_LATEST) {
             let tag = v["tag_name"].as_str().unwrap_or("").trim().to_string();
             let mut dl = String::new();
+            let mut sums_url = String::new();
             if let Some(assets) = v["assets"].as_array() {
                 for a in assets {
                     let name = a["name"].as_str().unwrap_or("");
                     if name.eq_ignore_ascii_case("smuthexam.exe") {
                         if let Some(u) = a["browser_download_url"].as_str() {
                             dl = u.to_string();
-                            break;
+                        }
+                    } else if name.eq_ignore_ascii_case("SHA256SUMS.txt") {
+                        if let Some(u) = a["browser_download_url"].as_str() {
+                            sums_url = u.to_string();
                         }
                     }
                 }
@@ -84,12 +121,23 @@ mod imp {
             if dl.is_empty() {
                 dl = GH_FALLBACK_EXE.to_string();
             }
+            let sha = if !sums_url.is_empty() {
+                fetch_text(&sums_url).and_then(|t| parse_sha256_for(&t, "smuthexam.exe"))
+            } else {
+                None
+            };
             if !tag.is_empty() {
-                return Some((tag, dl));
+                return Some((tag, dl, sha));
             }
         }
 
         None
+    }
+
+    fn file_sha256_hex(path: &std::path::Path) -> Option<String> {
+        let bytes = std::fs::read(path).ok()?;
+        let digest = Sha256::digest(&bytes);
+        Some(digest.iter().map(|b| format!("{b:02x}")).collect())
     }
 
     fn ask_yes_no(title: &str, message: &str) -> bool {
@@ -122,7 +170,7 @@ mod imp {
     /// Returns true if an update installer was launched and the app should exit immediately.
     pub fn check_and_apply_update(moodle_url: &str) -> bool {
         let current = env!("CARGO_PKG_VERSION");
-        let Some((remote, dl_url)) = fetch_latest_info(moodle_url) else {
+        let Some((remote, dl_url, expected_sha)) = fetch_latest_info(moodle_url) else {
             return false;
         };
         if !is_newer(&remote, current) {
@@ -151,11 +199,24 @@ mod imp {
             .unwrap_or(false);
 
         if !dl_ok || !valid_size {
+            let _ = std::fs::remove_file(&target);
             show_err(
                 "SmuthExam - Gagal Unduh Update",
                 "Gagal mengunduh file pembaruan. Aplikasi akan tetap dilanjutkan dengan versi saat ini.",
             );
             return false;
+        }
+
+        if let Some(ref exp) = expected_sha {
+            let actual = file_sha256_hex(&target).unwrap_or_default();
+            if actual != *exp {
+                let _ = std::fs::remove_file(&target);
+                show_err(
+                    "SmuthExam - Verifikasi Keamanan Gagal",
+                    "Hash SHA-256 file pembaruan tidak cocok! Pembaruan dibatalkan demi keamanan.",
+                );
+                return false;
+            }
         }
 
         if let Ok(cur_exe) = std::env::current_exe() {
