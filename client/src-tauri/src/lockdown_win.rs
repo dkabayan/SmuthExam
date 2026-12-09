@@ -15,7 +15,9 @@ mod imp {
         TH32CS_SNAPPROCESS,
     };
     use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
-    use windows::Win32::System::Threading::{GetCurrentProcessId, GetCurrentThreadId};
+    use windows::Win32::System::Threading::{
+        GetCurrentProcessId, GetCurrentThreadId, OpenProcess, TerminateProcess, PROCESS_TERMINATE,
+    };
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         GetAsyncKeyState, RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS, MOD_ALT,
         MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, VK_B, VK_CONTROL, VK_ESCAPE, VK_F12, VK_F4, VK_I,
@@ -23,13 +25,15 @@ mod imp {
         VK_RWIN, VK_SHIFT, VK_SNAPSHOT, VK_TAB, VK_U,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        CallNextHookEx, CreateWindowExW, DefWindowProcW, DispatchMessageW, GetForegroundWindow,
-        GetMessageW, GetSystemMetrics, GetWindowThreadProcessId, MessageBoxW, PostThreadMessageW,
+        CallNextHookEx, CreateWindowExW, DefWindowProcW, DispatchMessageW, EnumWindows,
+        GetForegroundWindow, GetMessageW, GetSystemMetrics, GetWindow, GetWindowTextLengthW,
+        GetWindowThreadProcessId, IsWindowVisible, MessageBoxW, PostThreadMessageW,
         RegisterClassW, SetWindowsHookExW, ShowWindow, TranslateMessage, UnhookWindowsHookEx,
-        CS_HREDRAW, CS_VREDRAW, HHOOK, KBDLLHOOKSTRUCT, MB_ICONERROR, MB_OK, MSG,
-        SM_REMOTESESSION, SW_SHOW, WH_KEYBOARD_LL, WM_APP, WM_HOTKEY, WM_KEYDOWN, WM_KEYUP,
-        WM_QUIT, WM_SYSKEYDOWN, WM_SYSKEYUP, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-        WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
+        CS_HREDRAW, CS_VREDRAW, GW_OWNER, HHOOK, IDOK, KBDLLHOOKSTRUCT, MB_ICONERROR,
+        MB_ICONWARNING, MB_OK, MB_OKCANCEL, MB_TOPMOST, MSG, SM_REMOTESESSION, SW_SHOW,
+        WH_KEYBOARD_LL, WM_APP, WM_HOTKEY, WM_KEYDOWN, WM_KEYUP, WM_QUIT, WM_SYSKEYDOWN,
+        WM_SYSKEYUP, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+        WS_VISIBLE,
     };
 
     static HOOK_ACTIVE: AtomicBool = AtomicBool::new(false);
@@ -430,6 +434,140 @@ mod imp {
         found
     }
 
+    unsafe extern "system" fn enum_visible_windows_cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        if IsWindowVisible(hwnd).as_bool()
+            && GetWindow(hwnd, GW_OWNER).map(|o| o.0.is_null()).unwrap_or(true)
+            && GetWindowTextLengthW(hwnd) > 0
+        {
+            let mut pid: u32 = 0;
+            GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            if pid != 0 {
+                let vec = &mut *(lparam.0 as *mut Vec<u32>);
+                if !vec.contains(&pid) {
+                    vec.push(pid);
+                }
+            }
+        }
+        BOOL(1)
+    }
+
+    /// Warn user to save their work, then force-close all open user-windowed apps.
+    /// Returns false if the user cancels.
+    pub fn prompt_and_close_open_apps() -> bool {
+        const PROTECTED: &[&str] = &[
+            "explorer.exe",
+            "shellexperiencehost.exe",
+            "startmenuexperiencehost.exe",
+            "searchhost.exe",
+            "searchapp.exe",
+            "searchui.exe",
+            "textinputhost.exe",
+            "lockapp.exe",
+            "dwm.exe",
+            "csrss.exe",
+            "winlogon.exe",
+            "services.exe",
+            "lsass.exe",
+            "sihost.exe",
+            "ctfmon.exe",
+            "runtimebroker.exe",
+            "taskhostw.exe",
+            "systemsettings.exe",
+            "applicationframehost.exe",
+            "smuthexam.exe",
+            "smuthconfigtool.exe",
+        ];
+
+        let self_pid = unsafe { GetCurrentProcessId() };
+        let mut window_pids: Vec<u32> = Vec::new();
+        unsafe {
+            let _ = EnumWindows(
+                Some(enum_visible_windows_cb),
+                LPARAM(&mut window_pids as *mut Vec<u32> as isize),
+            );
+        }
+
+        let mut all_procs: Vec<(u32, String)> = Vec::new();
+        unsafe {
+            if let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) {
+                let mut entry = PROCESSENTRY32W {
+                    dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+                    ..Default::default()
+                };
+                if Process32FirstW(snap, &mut entry).is_ok() {
+                    loop {
+                        let len = entry
+                            .szExeFile
+                            .iter()
+                            .position(|&c| c == 0)
+                            .unwrap_or(entry.szExeFile.len());
+                        let name = String::from_utf16_lossy(&entry.szExeFile[..len])
+                            .to_ascii_lowercase();
+                        all_procs.push((entry.th32ProcessID, name));
+                        if Process32NextW(snap, &mut entry).is_err() {
+                            break;
+                        }
+                    }
+                }
+                let _ = CloseHandle(snap);
+            }
+        }
+
+        let mut app_names: Vec<String> = Vec::new();
+        for pid in &window_pids {
+            if *pid == self_pid {
+                continue;
+            }
+            if let Some((_, name)) = all_procs.iter().find(|(p, _)| p == pid) {
+                if !PROTECTED.iter().any(|p| p == name) && !app_names.contains(name) {
+                    app_names.push(name.clone());
+                }
+            }
+        }
+
+        if app_names.is_empty() {
+            return true;
+        }
+
+        let preview: Vec<String> = app_names.iter().take(8).cloned().collect();
+        let extra = if app_names.len() > 8 {
+            format!("\n...dan {} aplikasi lainnya", app_names.len() - 8)
+        } else {
+            String::new()
+        };
+        let msg = format!(
+            "Aplikasi berikut sedang terbuka dan akan ditutup paksa sebelum ujian dimulai:\n• {}{}\n\nHarap SIMPAN (Save) semua data/pekerjaan Anda terlebih dahulu!\n\nKlik OK untuk menutup paksa semua aplikasi di atas dan mulai ujian, atau Cancel untuk membatalkan.",
+            preview.join("\n• "),
+            extra
+        );
+        let t_w: Vec<u16> = "SmuthExam - Peringatan Tutup Aplikasi\0".encode_utf16().collect();
+        let m_w: Vec<u16> = format!("{msg}\0").encode_utf16().collect();
+        let res = unsafe {
+            MessageBoxW(
+                HWND::default(),
+                PCWSTR(m_w.as_ptr()),
+                PCWSTR(t_w.as_ptr()),
+                MB_OKCANCEL | MB_ICONWARNING | MB_TOPMOST,
+            )
+        };
+        if res != IDOK {
+            return false;
+        }
+
+        for (pid, name) in &all_procs {
+            if *pid != self_pid && app_names.contains(name) {
+                unsafe {
+                    if let Ok(handle) = OpenProcess(PROCESS_TERMINATE, false, *pid) {
+                        let _ = TerminateProcess(handle, 1);
+                        let _ = CloseHandle(handle);
+                    }
+                }
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        true
+    }
+
     /// Show native blocking error dialog.
     pub fn show_error_dialog(title: &str, message: &str) {
         let t: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
@@ -650,6 +788,9 @@ mod imp {
         found
     }
 
+    pub fn prompt_and_close_open_apps() -> bool {
+        true
+    }
     pub fn show_error_dialog(title: &str, message: &str) {
         let z = Command::new("zenity")
             .args(["--error", "--title", title, "--text", message])
@@ -732,6 +873,9 @@ mod imp {
     }
     pub fn find_forbidden_processes() -> Vec<String> {
         Vec::new()
+    }
+    pub fn prompt_and_close_open_apps() -> bool {
+        true
     }
     pub fn show_error_dialog(_title: &str, _message: &str) {}
     pub fn get_connected_ssid() -> Option<String> {

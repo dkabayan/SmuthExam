@@ -11,6 +11,8 @@ pub struct AppConfig {
     pub moodle_url: String,
     pub secret_token: String,
     pub exit_pin: String,
+    #[serde(default = "default_settings_pin")]
+    pub settings_pin: String,
     #[serde(default = "default_app_version")]
     pub app_version: String,
     #[serde(default = "default_lockdown")]
@@ -33,12 +35,17 @@ fn default_exit_shortcut() -> String {
     "Ctrl+Alt+B".to_string()
 }
 
+fn default_settings_pin() -> String {
+    "654321".to_string()
+}
+
 impl Default for AppConfig {
     fn default() -> Self {
         serde_json::from_str::<AppConfig>(EMBEDDED_CONFIG).unwrap_or_else(|_| Self {
             moodle_url: "https://elearning.smaplusmuthahhari.sch.id".to_string(),
             secret_token: "CHANGE_ME_TO_MATCH_MOODLE".to_string(),
             exit_pin: "123456".to_string(),
+            settings_pin: default_settings_pin(),
             app_version: default_app_version(),
             lockdown: true,
             allowed_ssids: Vec::new(),

@@ -2,6 +2,7 @@ package id.sch.smaplusmuthahhari.smuthexam
 
 import android.app.ActivityManager
 import android.app.AlertDialog
+import android.app.NotificationManager
 import android.app.admin.DevicePolicyManager
 import android.content.Context
 import android.content.Intent
@@ -11,6 +12,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.provider.Settings
 import android.text.InputType
 import android.util.Base64
@@ -19,7 +21,9 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.WebStorage
 import android.webkit.WebView
 import android.widget.Button
@@ -41,9 +45,12 @@ import java.security.MessageDigest
 class MainActivity : TauriActivity() {
   private var focusLostAtMs: Long = 0L
   private var wasPaused: Boolean = false
+  private var pausedByScreenOff: Boolean = false
   private var isExitDialogOpen: Boolean = false
   private var isPinGateDialogOpen: Boolean = false
   private var isExiting: Boolean = false
+  private var dndPromptShown: Boolean = false
+  private var prevInterruptionFilter: Int? = null
   private var pinGateDialog: AlertDialog? = null
   private var toolbarBar: LinearLayout? = null
   private var webViewConfigured: Boolean = false
@@ -60,6 +67,9 @@ class MainActivity : TauriActivity() {
   private fun getExitPin(): String =
     prefs().getString("exit_pin", "123456") ?: "123456"
 
+  private fun getSettingsPin(): String =
+    prefs().getString("settings_pin", "654321") ?: "654321"
+
   private fun buildUserAgent(): String {
     val dev = getDeviceIdHash()
     val token = getSecretToken()
@@ -71,7 +81,14 @@ class MainActivity : TauriActivity() {
     super.onCreate(savedInstanceState)
     handleDeepLink(intent)
     window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      try {
+        window.setHideOverlayWindows(true)
+      } catch (_: Exception) {
+      }
+    }
     enableImmersiveMode()
+    enableAutoDnd()
     enableDeviceOwnerLockTask()
     tryStartLockTask()
 
@@ -108,10 +125,22 @@ class MainActivity : TauriActivity() {
     }
     if (wv != null && !webViewConfigured) {
       webViewConfigured = true
+      wv.isFocusable = true
+      wv.isFocusableInTouchMode = true
       wv.overScrollMode = View.OVER_SCROLL_NEVER
       wv.settings.setSupportZoom(true)
       wv.settings.builtInZoomControls = true
       wv.settings.displayZoomControls = false
+      wv.addJavascriptInterface(object {
+        @JavascriptInterface
+        fun showKeyboard() {
+          wv.post {
+            wv.requestFocus()
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+            imm?.showSoftInput(wv, InputMethodManager.SHOW_IMPLICIT)
+          }
+        }
+      }, "__smuthAndroid")
       wv.settings.userAgentString = buildUserAgent()
       if (prefs().contains("secret_token")) {
         wv.loadUrl(getMoodleUrl())
@@ -163,10 +192,12 @@ class MainActivity : TauriActivity() {
       val url = obj.optString("moodle_url", getMoodleUrl())
       val token = obj.optString("secret_token", getSecretToken())
       val pin = obj.optString("exit_pin", getExitPin())
+      val settingsPin = obj.optString("settings_pin", getSettingsPin())
       prefs().edit()
         .putString("moodle_url", url)
         .putString("secret_token", token)
         .putString("exit_pin", pin)
+        .putString("settings_pin", settingsPin)
         .apply()
       val wv = findWebView(window.decorView)
       if (wv != null) {
@@ -252,6 +283,13 @@ class MainActivity : TauriActivity() {
         wv.settings.textZoom = (wv.settings.textZoom + 15).coerceIn(70, 200)
       }
     }
+    val btnKb = makeBarButton("KB", "#1E293B") {
+      findWebView(window.decorView)?.let { wv ->
+        wv.requestFocus()
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.showSoftInput(wv, InputMethodManager.SHOW_FORCED)
+      }
+    }
     val btnReload = makeBarButton("Reload", "#1E293B") { findWebView(window.decorView)?.reload() }
     val btnSetting = makeBarButton("Setting", "#1E293B") { showSettingsAuthDialog(findWebView(window.decorView)) }
     val btnExit = makeBarButton("Exit", "#DC2626") { showExitPinDialog(findWebView(window.decorView)) }.apply {
@@ -261,6 +299,7 @@ class MainActivity : TauriActivity() {
     bar.addView(title)
     bar.addView(btnZoomOut)
     bar.addView(btnZoomIn)
+    bar.addView(btnKb)
     bar.addView(btnReload)
     bar.addView(btnSetting)
     bar.addView(btnExit)
@@ -296,10 +335,12 @@ class MainActivity : TauriActivity() {
       val statusTop = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top
       val cutoutTop = insets.getInsets(WindowInsetsCompat.Type.displayCutout()).top
       val topInset = maxOf(statusTop, cutoutTop)
+      val imeBottom = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
       bar.setPadding(dp(10), topInset + dp(4), dp(10), dp(4))
+      shell.setPadding(0, 0, 0, imeBottom)
       WindowInsetsCompat.Builder(insets)
         .setInsets(
-          WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.displayCutout(),
+          WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime(),
           androidx.core.graphics.Insets.NONE
         )
         .build()
@@ -310,12 +351,12 @@ class MainActivity : TauriActivity() {
   private fun showSettingsAuthDialog(wv: WebView?) {
     isExitDialogOpen = true
     val input = EditText(this).apply {
-      hint = "PIN Pengawas"
+      hint = "PIN Pengaturan"
       inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
     }
     val dialog = AlertDialog.Builder(this)
       .setTitle("Buka Pengaturan")
-      .setMessage("Masukkan PIN Pengawas:")
+      .setMessage("Masukkan PIN Pengaturan:")
       .setView(input)
       .setPositiveButton("Buka", null)
       .setNegativeButton("Batal") { d, _ -> d.dismiss() }
@@ -323,11 +364,11 @@ class MainActivity : TauriActivity() {
     dialog.setOnDismissListener { isExitDialogOpen = false }
     dialog.setOnShowListener {
       dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-        if (input.text.toString().trim() == getExitPin()) {
+        if (input.text.toString().trim() == getSettingsPin()) {
           dialog.dismiss()
           showSettingsFormDialog(wv)
         } else {
-          Toast.makeText(this, "PIN salah", Toast.LENGTH_SHORT).show()
+          Toast.makeText(this, "PIN pengaturan salah", Toast.LENGTH_SHORT).show()
           input.text.clear()
         }
       }
@@ -360,7 +401,8 @@ class MainActivity : TauriActivity() {
 
     val etUrl = addField("URL Moodle", getMoodleUrl())
     val etToken = addField("Secret Token Moodle", getSecretToken())
-    val etPin = addField("PIN Pengawas (Exit/Setting)", getExitPin())
+    val etPin = addField("PIN Exit (untuk keluar aplikasi)", getExitPin())
+    val etSettingsPin = addField("PIN Pengaturan (untuk buka setting)", getSettingsPin())
     val etPaste = addField("Atau Paste Link Config (smuthexam://...)", "", "smuthexam://config?d=...")
 
     val scroll = ScrollView(this).apply { addView(container) }
@@ -377,10 +419,12 @@ class MainActivity : TauriActivity() {
         val url = etUrl.text.toString().trim().ifEmpty { "https://elearning.smaplusmuthahhari.sch.id" }
         val token = etToken.text.toString().trim()
         val pin = etPin.text.toString().trim().ifEmpty { "123456" }
+        val settingsPin = etSettingsPin.text.toString().trim().ifEmpty { "654321" }
         prefs().edit()
           .putString("moodle_url", url)
           .putString("secret_token", token)
           .putString("exit_pin", pin)
+          .putString("settings_pin", settingsPin)
           .apply()
         if (wv != null) {
           wv.settings.userAgentString = buildUserAgent()
@@ -491,6 +535,7 @@ class MainActivity : TauriActivity() {
     } catch (_: Exception) {
     }
     try {
+      restoreDnd()
       stopLockTask()
     } catch (_: Exception) {
     }
@@ -513,16 +558,23 @@ class MainActivity : TauriActivity() {
     super.onResume()
     if (isExiting) return
     enableImmersiveMode()
+    enableAutoDnd()
     val rootContent = findViewById<ViewGroup>(android.R.id.content)
     if (rootContent != null && rootContent.findViewWithTag<View>("SMUTH_SHELL") == null) {
       attachNativeToolbar()
     }
     if (wasPaused && focusLostAtMs > 0L) {
       val elapsedMs = System.currentTimeMillis() - focusLostAtMs
+      val fromScreenOff = pausedByScreenOff
       focusLostAtMs = 0L
       wasPaused = false
+      pausedByScreenOff = false
       val pinned = isAppPinned()
-      if (!pinned || elapsedMs >= 2000L) {
+      val wv = findWebView(window.decorView)
+      wv?.post {
+        wv.evaluateJavascript("window.__smuthNativeFocusHandled = true;", null)
+      }
+      if (!pinned || (!fromScreenOff && elapsedMs >= 2000L)) {
         val secs = (elapsedMs / 1000L).coerceAtLeast(1L)
         val eventType = if (!pinned) "unpinned" else "focus_lost"
         dispatchViolationToWebView(eventType, secs)
@@ -531,6 +583,7 @@ class MainActivity : TauriActivity() {
     } else {
       focusLostAtMs = 0L
       wasPaused = false
+      pausedByScreenOff = false
     }
     schedulePinCheck(1000L)
   }
@@ -540,6 +593,8 @@ class MainActivity : TauriActivity() {
     if (isExiting) return
     if (!isExitDialogOpen && !isPinGateDialogOpen) {
       wasPaused = true
+      val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+      pausedByScreenOff = pm != null && !pm.isInteractive
       if (focusLostAtMs == 0L) {
         focusLostAtMs = System.currentTimeMillis()
       }
@@ -552,6 +607,46 @@ class MainActivity : TauriActivity() {
     if (hasFocus) {
       enableImmersiveMode()
       schedulePinCheck(700L)
+    }
+  }
+
+  private fun enableAutoDnd() {
+    try {
+      val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+      if (nm.isNotificationPolicyAccessGranted) {
+        if (prevInterruptionFilter == null) {
+          prevInterruptionFilter = nm.currentInterruptionFilter
+        }
+        if (nm.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_NONE) {
+          nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_NONE)
+        }
+      } else if (!dndPromptShown && !isExiting && !isExitDialogOpen) {
+        dndPromptShown = true
+        AlertDialog.Builder(this)
+          .setTitle("Aktifkan Mode Jangan Ganggu (DND)")
+          .setMessage("Agar tidak ada panggilan telepon, WhatsApp, atau notifikasi mengambang saat ujian, izinkan SmuthExam mengaktifkan Mode Jangan Ganggu.")
+          .setPositiveButton("Izinkan DND") { d, _ ->
+            d.dismiss()
+            try {
+              startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+            } catch (_: Exception) {
+            }
+          }
+          .setNegativeButton("Nanti") { d, _ -> d.dismiss() }
+          .show()
+      }
+    } catch (_: Exception) {
+    }
+  }
+
+  private fun restoreDnd() {
+    try {
+      val prev = prevInterruptionFilter ?: return
+      val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+      if (nm.isNotificationPolicyAccessGranted) {
+        nm.setInterruptionFilter(prev)
+      }
+    } catch (_: Exception) {
     }
   }
 
@@ -568,7 +663,7 @@ class MainActivity : TauriActivity() {
     val wv = findWebView(window.decorView) ?: return
     wv.post {
       wv.evaluateJavascript(
-        "window.__smuthReportViolation && window.__smuthReportViolation('$eventType', $durationSecs);",
+        "window.__smuthNativeFocusHandled = true; window.__smuthReportViolation && window.__smuthReportViolation('$eventType', $durationSecs);",
         null
       )
     }

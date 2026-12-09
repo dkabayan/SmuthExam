@@ -92,8 +92,8 @@ fn get_system_status(state: State<AppState>) -> SystemStatus {
 #[tauri::command]
 fn get_app_settings(state: State<AppState>, pin: String) -> Result<AppConfig, String> {
     let cfg = state.config.lock().map_err(|e| e.to_string())?;
-    if pin.trim() != cfg.exit_pin {
-        return Err("PIN salah.".to_string());
+    if pin.trim() != cfg.settings_pin {
+        return Err("PIN pengaturan salah.".to_string());
     }
     Ok(cfg.clone())
 }
@@ -107,8 +107,8 @@ fn save_app_settings(
 ) -> Result<(), String> {
     {
         let mut cfg = state.config.lock().map_err(|e| e.to_string())?;
-        if pin.trim() != cfg.exit_pin {
-            return Err("PIN saat ini salah.".to_string());
+        if pin.trim() != cfg.settings_pin {
+            return Err("PIN pengaturan saat ini salah.".to_string());
         }
         let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
         new_config.save_to_dir(&dir)?;
@@ -126,8 +126,8 @@ fn save_app_settings(
 #[tauri::command]
 fn export_smuth_file(state: State<AppState>, pin: String) -> Result<String, String> {
     let cfg = state.config.lock().map_err(|e| e.to_string())?;
-    if pin.trim() != cfg.exit_pin {
-        return Err("PIN salah.".to_string());
+    if pin.trim() != cfg.settings_pin {
+        return Err("PIN pengaturan salah.".to_string());
     }
     let base = std::env::var_os("USERPROFILE")
         .or_else(|| std::env::var_os("HOME"))
@@ -266,13 +266,15 @@ pub fn run() {
     lockdown_win::clear_clipboard();
     lockdown_win::set_exit_shortcut(&exit_shortcut);
     lockdown_win::set_lockdown_keys(lockdown);
-    lockdown_win::start_keyboard_hook();
     if lockdown {
         if lockdown_win::is_remote_session() {
             lockdown_win::show_error_dialog(
                 "SmuthExam",
                 "Sesi Remote Desktop (RDP) tidak diizinkan saat ujian.",
             );
+            return;
+        }
+        if !lockdown_win::prompt_and_close_open_apps() {
             return;
         }
         let forbidden = lockdown_win::find_forbidden_processes();
@@ -288,6 +290,7 @@ pub fn run() {
         }
         lockdown_win::blackout_secondary_monitors();
     }
+    lockdown_win::start_keyboard_hook();
 
     tauri::Builder::default()
         .manage(AppState {
@@ -337,6 +340,7 @@ pub fn run() {
                     function isExamPath(pathname) {
                         return pathname.includes('/mod/quiz/attempt.php')
                             || pathname.includes('/mod/quiz/summary.php')
+                            || pathname.includes('/mod/quiz/view.php')
                             || pathname.includes('/mod/quiz/processattempt.php')
                             || pathname.includes('/mod/quiz/review.php')
                             || pathname.includes('/mod/quiz/accessrule/smuthexam/');
@@ -417,9 +421,15 @@ pub fn run() {
                             showBanner('Peringatan: Anda keluar aplikasi (' + r.count + ' kali).', false);
                         }
                     }
+                    let lastFocusReportAt = 0;
                     window.__smuthReportViolation = async function(eventtype, duration) {
                         const attemptid = getAttemptId();
                         if (!attemptid) return;
+                        if (eventtype === 'focus_lost' || eventtype === 'unpinned') {
+                            const now = Date.now();
+                            if (now - lastFocusReportAt < 3000) return;
+                            lastFocusReportAt = now;
+                        }
                         const payload = { attemptid, eventtype, duration: Math.max(0, duration | 0), platform: PLATFORM };
                         if (!navigator.onLine) {
                             enqueue(payload);
@@ -467,8 +477,7 @@ pub fn run() {
                             const activeId = parseInt(sessionStorage.getItem(ACTIVE_ATTEMPT_KEY) || '0', 10);
                             if (activeId > 0 && !isExamPath(path)) {
                                 const retUrl = sessionStorage.getItem(ATTEMPT_URL_KEY) || '';
-                                showBanner('PERINGATAN: Anda meninggalkan halaman ujian saat attempt berlangsung! Kembali ke halaman ujian.', false, retUrl);
-                                window.__smuthReportViolation('left_exam_page', 1);
+                                showBanner('Ujian masih berlangsung. Klik tombol untuk kembali ke halaman soal.', false, retUrl);
                             }
                         }
                     });
@@ -530,6 +539,31 @@ pub fn run() {
                         hideOfflinePopup();
                         flushQueue();
                     });
+                    if (window.__smuthAndroid && window.__smuthAndroid.showKeyboard) {
+                        function isEditable(el) {
+                            if (!el) return false;
+                            const tag = (el.tagName || '').toUpperCase();
+                            return tag === 'INPUT' || tag === 'TEXTAREA' || el.isContentEditable;
+                        }
+                        function bindKb(doc) {
+                            if (!doc || doc.__smuthKbBound) return;
+                            doc.__smuthKbBound = true;
+                            doc.addEventListener('focusin', (e) => {
+                                if (isEditable(e.target)) window.__smuthAndroid.showKeyboard();
+                            }, true);
+                            doc.addEventListener('touchend', (e) => {
+                                if (isEditable(e.target)) window.__smuthAndroid.showKeyboard();
+                            }, true);
+                        }
+                        bindKb(document);
+                        setInterval(() => {
+                            document.querySelectorAll('iframe').forEach((f) => {
+                                try {
+                                    if (f.contentDocument) bindKb(f.contentDocument);
+                                } catch (_) {}
+                            });
+                        }, 1500);
+                    }
                     setInterval(() => {
                         if (!navigator.onLine) {
                             if (!offlineSince) offlineSince = Date.now();

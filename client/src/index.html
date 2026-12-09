@@ -55,9 +55,9 @@
     <div class="modal-card" style="width:420px;">
       <h3>Pengaturan SmuthExam</h3>
       <div id="settings-auth">
-        <p>Masukkan PIN Pengawas untuk membuka pengaturan:</p>
-        <input id="settings-pin-input" type="password" inputmode="numeric" placeholder="PIN Pengawas" autocomplete="off" />
-        <p id="settings-auth-err" class="error hidden">PIN salah.</p>
+        <p>Masukkan PIN Pengaturan untuk membuka pengaturan:</p>
+        <input id="settings-pin-input" type="password" inputmode="numeric" placeholder="PIN Pengaturan" autocomplete="off" />
+        <p id="settings-auth-err" class="error hidden">PIN pengaturan salah.</p>
         <div class="modal-actions">
           <button id="btn-cancel-settings-auth" class="btn">Batal</button>
           <button id="btn-unlock-settings" class="btn">Buka</button>
@@ -66,7 +66,8 @@
       <div id="settings-form" class="hidden" style="display:flex;flex-direction:column;gap:8px;">
         <label class="field-lbl">URL Moodle <input id="cfg-url" type="text" /></label>
         <label class="field-lbl">Secret Token <input id="cfg-token" type="text" /></label>
-        <label class="field-lbl">PIN Pengawas (Exit/Setting) <input id="cfg-pin" type="text" /></label>
+        <label class="field-lbl">PIN Exit (untuk keluar aplikasi) <input id="cfg-pin" type="text" /></label>
+        <label class="field-lbl">PIN Pengaturan (untuk buka &amp; ubah setting) <input id="cfg-settings-pin" type="text" /></label>
         <label class="field-lbl">Allowed WiFi SSIDs (pisahkan koma, kosong = bebas) <input id="cfg-ssids" type="text" placeholder="WIFI-UJIAN-1, LAB-1" /></label>
         <label class="field-lbl">Shortcut Keluar (klik lalu tekan kombinasi tombol) <input id="cfg-shortcut" type="text" placeholder="Ctrl+Alt+B" /></label>
         <label style="font-size:12px;display:flex;align-items:center;gap:6px;"><input id="cfg-lockdown" type="checkbox" /> Aktifkan Mode Lockdown</label>

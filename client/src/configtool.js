@@ -3,6 +3,7 @@ const { invoke } = window.__TAURI__.core;
 const fUrl = document.getElementById("f-url");
 const fToken = document.getElementById("f-token");
 const fPin = document.getElementById("f-pin");
+const fSettingsPin = document.getElementById("f-settings-pin");
 const fVer = document.getElementById("f-ver");
 const fSsids = document.getElementById("f-ssids");
 const fLockdown = document.getElementById("f-lockdown");
@@ -21,6 +22,7 @@ function getConfigObj() {
     moodle_url: fUrl.value.trim(),
     secret_token: fToken.value.trim(),
     exit_pin: fPin.value.trim() || "123456",
+    settings_pin: (fSettingsPin ? fSettingsPin.value.trim() : "") || "654321",
     app_version: fVer.value.trim() || "1.0",
     lockdown: fLockdown.checked,
     allowed_ssids: ssids,
@@ -31,6 +33,7 @@ function loadConfigObj(cfg) {
   fUrl.value = cfg.moodle_url || "";
   fToken.value = cfg.secret_token || "";
   fPin.value = cfg.exit_pin || "123456";
+  if (fSettingsPin) fSettingsPin.value = cfg.settings_pin || "654321";
   fVer.value = cfg.app_version || "1.0";
   fSsids.value = (cfg.allowed_ssids || []).join(", ");
   fLockdown.checked = cfg.lockdown !== false;
@@ -49,7 +52,7 @@ function updateDeeplink() {
   fDeeplink.value = "smuthexam://config?d=" + toBase64Url(compact);
 }
 
-[fUrl, fToken, fPin, fVer, fSsids, fLockdown].forEach((el) => {
+[fUrl, fToken, fPin, fSettingsPin, fVer, fSsids, fLockdown].filter(Boolean).forEach((el) => {
   el.addEventListener("input", updateDeeplink);
   el.addEventListener("change", updateDeeplink);
 });

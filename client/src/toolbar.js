@@ -32,6 +32,7 @@ const btnExportSmuth = document.getElementById("btn-export-smuth");
 const cfgUrl = document.getElementById("cfg-url");
 const cfgToken = document.getElementById("cfg-token");
 const cfgPin = document.getElementById("cfg-pin");
+const cfgSettingsPin = document.getElementById("cfg-settings-pin");
 const cfgSsids = document.getElementById("cfg-ssids");
 const cfgShortcut = document.getElementById("cfg-shortcut");
 const cfgLockdown = document.getElementById("cfg-lockdown");
@@ -189,6 +190,7 @@ async function unlockSettings() {
     cfgUrl.value = cfg.moodle_url || "";
     cfgToken.value = cfg.secret_token || "";
     cfgPin.value = cfg.exit_pin || "";
+    if (cfgSettingsPin) cfgSettingsPin.value = cfg.settings_pin || "654321";
     cfgSsids.value = (cfg.allowed_ssids || []).join(", ");
     cfgShortcut.value = cfg.exit_shortcut || "Ctrl+Alt+B";
     cfgLockdown.checked = !!cfg.lockdown;
@@ -211,6 +213,7 @@ async function saveSettings() {
         moodle_url: cfgUrl.value.trim(),
         secret_token: cfgToken.value.trim(),
         exit_pin: cfgPin.value.trim(),
+        settings_pin: (cfgSettingsPin ? cfgSettingsPin.value.trim() : "") || "654321",
         app_version: activeAppVersion,
         lockdown: cfgLockdown.checked,
         allowed_ssids: ssids,

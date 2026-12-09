@@ -1,4 +1,4 @@
-<?php
+untuk apk ketika layar mati, kemudian device dihidupkan kembali maka terhitung keluar sampai 2 kali hitungan. Kemudian jika ke beranda elearning dan buka kembali ujian terhitung juga<?php
 // This file is part of Moodle - http://moodle.org/
 //
 // Moodle is free software: you can redistribute it and/or modify
