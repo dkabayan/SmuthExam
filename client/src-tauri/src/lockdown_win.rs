@@ -9,6 +9,9 @@ mod imp {
     use windows::Win32::Graphics::Gdi::{
         CreateSolidBrush, EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO,
     };
+    use windows::Win32::System::Com::{
+        CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_APARTMENTTHREADED,
+    };
     use windows::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard};
     use windows::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
@@ -19,21 +22,23 @@ mod imp {
         GetCurrentProcessId, GetCurrentThreadId, OpenProcess, TerminateProcess, PROCESS_TERMINATE,
     };
     use windows::Win32::UI::Input::KeyboardAndMouse::{
-        GetAsyncKeyState, RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS, MOD_ALT,
-        MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, VK_B, VK_CONTROL, VK_ESCAPE, VK_F12, VK_F4, VK_I,
-        VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU, VK_RCONTROL, VK_RMENU, VK_RSHIFT,
-        VK_RWIN, VK_SHIFT, VK_SNAPSHOT, VK_TAB, VK_U,
+        GetAsyncKeyState, RegisterHotKey, SendInput, UnregisterHotKey, HOT_KEY_MODIFIERS, INPUT,
+        INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_EXTENDEDKEY,
+        KEYEVENTF_KEYUP, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, VK_B, VK_CONTROL,
+        VK_ESCAPE, VK_F12, VK_F4, VK_I, VK_LCONTROL, VK_LEFT, VK_LMENU, VK_LSHIFT, VK_LWIN,
+        VK_MENU, VK_RCONTROL, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SHIFT, VK_SNAPSHOT, VK_TAB, VK_U,
     };
+    use windows::Win32::UI::Shell::{IVirtualDesktopManager, VirtualDesktopManager};
     use windows::Win32::UI::WindowsAndMessaging::{
         CallNextHookEx, CreateWindowExW, DefWindowProcW, DispatchMessageW, EnumWindows,
         FindWindowW, GetClassNameW, GetForegroundWindow, GetMessageW, GetSystemMetrics, GetWindow,
         GetWindowTextLengthW, GetWindowThreadProcessId, IsWindowVisible, MessageBoxW,
-        PostMessageW, PostThreadMessageW, RegisterClassW, SetWindowsHookExW, ShowWindow,
-        TranslateMessage, UnhookWindowsHookEx, CS_HREDRAW, CS_VREDRAW, GW_OWNER, HHOOK, IDOK,
-        KBDLLHOOKSTRUCT, MB_ICONERROR, MB_ICONWARNING, MB_OK, MB_OKCANCEL, MB_TOPMOST, MSG,
-        SM_REMOTESESSION, SW_SHOW, WH_KEYBOARD_LL, WM_APP, WM_CLOSE, WM_HOTKEY, WM_KEYDOWN,
-        WM_KEYUP, WM_QUIT, WM_SYSKEYDOWN, WM_SYSKEYUP, WNDCLASSW, WS_EX_NOACTIVATE,
-        WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
+        PostMessageW, PostThreadMessageW, RegisterClassW, SetForegroundWindow, SetWindowsHookExW,
+        ShowWindow, TranslateMessage, UnhookWindowsHookEx, CS_HREDRAW, CS_VREDRAW, GW_OWNER,
+        HHOOK, IDOK, KBDLLHOOKSTRUCT, MB_ICONERROR, MB_ICONWARNING, MB_OK, MB_OKCANCEL,
+        MB_TOPMOST, MSG, SM_REMOTESESSION, SW_HIDE, SW_SHOW, WH_KEYBOARD_LL, WM_APP, WM_CLOSE,
+        WM_HOTKEY, WM_KEYDOWN, WM_KEYUP, WM_QUIT, WM_SYSKEYDOWN, WM_SYSKEYUP, WNDCLASSW,
+        WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
     };
 
     static HOOK_ACTIVE: AtomicBool = AtomicBool::new(false);
@@ -592,19 +597,180 @@ mod imp {
     }
 
     /// Close Windows 10/11 Task View / Task Switcher overlay if opened (e.g. via 3-finger touchpad swipe).
-    pub fn dismiss_task_view() {
-        for cls in [
-            "MultitaskingViewFrame\0",
-            "TaskSwitcherWnd\0",
-            "XamlExplorerHostWindow\0",
+    pub fn dismiss_task_view(main_hwnd_raw: isize) {
+        let mut closed_any = false;
+        for (cls, title) in [
+            ("MultitaskingViewFrame\0", None),
+            ("TaskSwitcherWnd\0", None),
+            ("XamlExplorerHostWindow\0", None),
+            ("Windows.UI.Core.CoreWindow\0", Some("Task View\0")),
+            ("Windows.UI.Core.CoreWindow\0", Some("Tampilan Tugas\0")),
         ] {
-            let w: Vec<u16> = cls.encode_utf16().collect();
+            let cw: Vec<u16> = cls.encode_utf16().collect();
+            let tw: Option<Vec<u16>> = title.map(|t| t.encode_utf16().collect());
             unsafe {
-                if let Ok(hwnd) = FindWindowW(PCWSTR(w.as_ptr()), None) {
+                let t_ptr = tw.as_ref().map(|v| PCWSTR(v.as_ptr())).unwrap_or(PCWSTR::null());
+                if let Ok(hwnd) = FindWindowW(PCWSTR(cw.as_ptr()), t_ptr) {
                     if !hwnd.0.is_null() && IsWindowVisible(hwnd).as_bool() {
+                        let _ = ShowWindow(hwnd, SW_HIDE);
                         let _ = PostMessageW(hwnd, WM_CLOSE, WPARAM(0), LPARAM(0));
+                        closed_any = true;
                     }
                 }
+            }
+        }
+        if closed_any && main_hwnd_raw != 0 {
+            unsafe {
+                let _ = SetForegroundWindow(HWND(main_hwnd_raw as *mut _));
+            }
+        }
+    }
+
+    /// Returns false if the main window is no longer on the active Windows 10/11 Virtual Desktop.
+    pub fn is_on_current_virtual_desktop(main_hwnd_raw: isize) -> bool {
+        if main_hwnd_raw == 0 {
+            return true;
+        }
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            let Ok(vdm) = CoCreateInstance::<_, IVirtualDesktopManager>(
+                &VirtualDesktopManager,
+                None,
+                CLSCTX_ALL,
+            ) else {
+                return true;
+            };
+            match vdm.IsWindowOnCurrentVirtualDesktop(HWND(main_hwnd_raw as *mut _)) {
+                Ok(b) => b.as_bool(),
+                Err(_) => true,
+            }
+        }
+    }
+
+    fn key_input(vk: u16, flags: KEYBD_EVENT_FLAGS) -> INPUT {
+        INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY(vk),
+                    wScan: 0,
+                    dwFlags: flags,
+                    time: 0,
+                    dwExtraInfo: 0,
+                },
+            },
+        }
+    }
+
+    /// Close any non-protected windows on a newly switched Virtual Desktop and jump back to Desktop 1.
+    pub fn escape_other_virtual_desktop(main_hwnd_raw: isize) {
+        const PROTECTED: &[&str] = &[
+            "explorer.exe",
+            "shellexperiencehost.exe",
+            "startmenuexperiencehost.exe",
+            "searchhost.exe",
+            "searchapp.exe",
+            "searchui.exe",
+            "textinputhost.exe",
+            "lockapp.exe",
+            "dwm.exe",
+            "csrss.exe",
+            "winlogon.exe",
+            "services.exe",
+            "lsass.exe",
+            "sihost.exe",
+            "ctfmon.exe",
+            "runtimebroker.exe",
+            "taskhostw.exe",
+            "systemsettings.exe",
+            "applicationframehost.exe",
+            "smuthexam.exe",
+            "smuthconfigtool.exe",
+        ];
+
+        let self_pid = unsafe { GetCurrentProcessId() };
+        let mut scan = WindowScan {
+            pids: Vec::new(),
+            explorer_hwnds: Vec::new(),
+        };
+        unsafe {
+            let _ = EnumWindows(
+                Some(enum_visible_windows_cb),
+                LPARAM(&mut scan as *mut WindowScan as isize),
+            );
+        }
+
+        for raw_hwnd in &scan.explorer_hwnds {
+            unsafe {
+                let _ = PostMessageW(HWND(*raw_hwnd as *mut _), WM_CLOSE, WPARAM(0), LPARAM(0));
+            }
+        }
+
+        unsafe {
+            if let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) {
+                let mut entry = PROCESSENTRY32W {
+                    dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+                    ..Default::default()
+                };
+                let mut target_names: Vec<String> = Vec::new();
+                let mut all_procs: Vec<(u32, String)> = Vec::new();
+                if Process32FirstW(snap, &mut entry).is_ok() {
+                    loop {
+                        let len = entry
+                            .szExeFile
+                            .iter()
+                            .position(|&c| c == 0)
+                            .unwrap_or(entry.szExeFile.len());
+                        let name = String::from_utf16_lossy(&entry.szExeFile[..len])
+                            .to_ascii_lowercase();
+                        all_procs.push((entry.th32ProcessID, name));
+                        if Process32NextW(snap, &mut entry).is_err() {
+                            break;
+                        }
+                    }
+                }
+                let _ = CloseHandle(snap);
+
+                for pid in &scan.pids {
+                    if *pid == self_pid {
+                        continue;
+                    }
+                    if let Some((_, name)) = all_procs.iter().find(|(p, _)| p == pid) {
+                        if !PROTECTED.iter().any(|p| p == name) && !target_names.contains(name) {
+                            target_names.push(name.clone());
+                        }
+                    }
+                }
+                for (pid, name) in &all_procs {
+                    if *pid != self_pid && target_names.contains(name) {
+                        if let Ok(h) = OpenProcess(PROCESS_TERMINATE, false, *pid) {
+                            let _ = TerminateProcess(h, 1);
+                            let _ = CloseHandle(h);
+                        }
+                    }
+                }
+            }
+        }
+
+        // Temporarily bypass our hook to send Ctrl + Win + Left (switch back to Desktop 1).
+        let was_active = HOOK_ACTIVE.swap(false, Ordering::SeqCst);
+        let inputs = [
+            key_input(VK_LCONTROL.0, KEYBD_EVENT_FLAGS(0)),
+            key_input(VK_LWIN.0, KEYBD_EVENT_FLAGS(0)),
+            key_input(VK_LEFT.0, KEYEVENTF_EXTENDEDKEY),
+            key_input(VK_LEFT.0, KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP),
+            key_input(VK_LWIN.0, KEYBD_EVENT_FLAGS(0) | KEYEVENTF_KEYUP),
+            key_input(VK_LCONTROL.0, KEYEVENTF_KEYUP),
+        ];
+        unsafe {
+            let _ = SendInput(&inputs, std::mem::size_of::<INPUT>() as i32);
+        }
+        HOOK_ACTIVE.store(was_active, Ordering::SeqCst);
+
+        if main_hwnd_raw != 0 {
+            std::thread::sleep(std::time::Duration::from_millis(80));
+            unsafe {
+                let _ = SetForegroundWindow(HWND(main_hwnd_raw as *mut _));
             }
         }
     }
@@ -832,7 +998,11 @@ mod imp {
     pub fn prompt_and_close_open_apps() -> bool {
         true
     }
-    pub fn dismiss_task_view() {}
+    pub fn dismiss_task_view(_main_hwnd_raw: isize) {}
+    pub fn is_on_current_virtual_desktop(_main_hwnd_raw: isize) -> bool {
+        true
+    }
+    pub fn escape_other_virtual_desktop(_main_hwnd_raw: isize) {}
     pub fn show_error_dialog(title: &str, message: &str) {
         let z = Command::new("zenity")
             .args(["--error", "--title", title, "--text", message])
@@ -919,7 +1089,11 @@ mod imp {
     pub fn prompt_and_close_open_apps() -> bool {
         true
     }
-    pub fn dismiss_task_view() {}
+    pub fn dismiss_task_view(_main_hwnd_raw: isize) {}
+    pub fn is_on_current_virtual_desktop(_main_hwnd_raw: isize) -> bool {
+        true
+    }
+    pub fn escape_other_virtual_desktop(_main_hwnd_raw: isize) {}
     pub fn show_error_dialog(_title: &str, _message: &str) {}
     pub fn get_connected_ssid() -> Option<String> {
         None

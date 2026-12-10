@@ -698,10 +698,18 @@ pub fn run() {
                     });
                 });
 
+                #[cfg(windows)]
+                let main_hwnd: isize = window.hwnd().map(|h| h.0 as isize).unwrap_or(0);
+                #[cfg(not(windows))]
+                let main_hwnd: isize = 0;
+
                 let guard_handle = app.handle().clone();
                 std::thread::spawn(move || loop {
-                    std::thread::sleep(std::time::Duration::from_millis(300));
-                    lockdown_win::dismiss_task_view();
+                    std::thread::sleep(std::time::Duration::from_millis(250));
+                    lockdown_win::dismiss_task_view(main_hwnd);
+                    if !lockdown_win::is_on_current_virtual_desktop(main_hwnd) {
+                        lockdown_win::escape_other_virtual_desktop(main_hwnd);
+                    }
                     if lockdown_win::is_foreground_external() {
                         let h = guard_handle.clone();
                         let _ = guard_handle.run_on_main_thread(move || {
