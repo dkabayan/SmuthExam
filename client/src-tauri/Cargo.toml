@@ -1,6 +1,6 @@
 [package]
 name = "smuthexam"
-version = "1.2.0"
+version = "1.2.1"
 description = "SmuthExam Multi-Platform Safe Exam Browser"
 authors = ["SmuthExam"]
 edition = "2021"

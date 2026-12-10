@@ -104,8 +104,9 @@ fn save_app_settings(
     app: tauri::AppHandle,
     state: State<AppState>,
     pin: String,
-    new_config: AppConfig,
+    mut new_config: AppConfig,
 ) -> Result<(), String> {
+    new_config.lockdown = true;
     {
         let mut cfg = state.config.lock().map_err(|e| e.to_string())?;
         if pin.trim() != cfg.settings_pin {
@@ -114,7 +115,7 @@ fn save_app_settings(
         let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
         new_config.save_to_dir(&dir)?;
         lockdown_win::set_exit_shortcut(&new_config.exit_shortcut);
-        lockdown_win::set_lockdown_keys(new_config.lockdown);
+        lockdown_win::set_lockdown_keys(true);
         *cfg = new_config.clone();
     }
     if let Some(wv) = app.get_webview("moodle") {
@@ -259,7 +260,7 @@ pub fn run() {
     };
     let allowed_host = cfg.allowed_host();
     let ua = cfg.user_agent();
-    let lockdown = cfg.lockdown;
+    let lockdown = true;
     let exit_shortcut = cfg.exit_shortcut.clone();
     let moodle_url = Url::parse(&cfg.moodle_url)
         .unwrap_or_else(|_| Url::parse("https://elearning.smaplusmuthahhari.sch.id").unwrap());
@@ -695,6 +696,21 @@ pub fn run() {
                             main_handle.exit(0);
                         }
                     });
+                });
+
+                let guard_handle = app.handle().clone();
+                std::thread::spawn(move || loop {
+                    std::thread::sleep(std::time::Duration::from_millis(300));
+                    lockdown_win::dismiss_task_view();
+                    if lockdown_win::is_foreground_external() {
+                        let h = guard_handle.clone();
+                        let _ = guard_handle.run_on_main_thread(move || {
+                            if let Some(w) = h.get_window("main") {
+                                let _ = w.set_always_on_top(true);
+                                let _ = w.set_focus();
+                            }
+                        });
+                    }
                 });
 
                 let handle = app.handle().clone();

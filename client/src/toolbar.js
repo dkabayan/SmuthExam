@@ -35,7 +35,6 @@ const cfgPin = document.getElementById("cfg-pin");
 const cfgSettingsPin = document.getElementById("cfg-settings-pin");
 const cfgSsids = document.getElementById("cfg-ssids");
 const cfgShortcut = document.getElementById("cfg-shortcut");
-const cfgLockdown = document.getElementById("cfg-lockdown");
 const settingsSaveMsg = document.getElementById("settings-save-msg");
 const batteryStatus = document.getElementById("battery-status");
 const clockEl = document.getElementById("clock");
@@ -193,7 +192,6 @@ async function unlockSettings() {
     if (cfgSettingsPin) cfgSettingsPin.value = cfg.settings_pin || "654321";
     cfgSsids.value = (cfg.allowed_ssids || []).join(", ");
     cfgShortcut.value = cfg.exit_shortcut || "Ctrl+Alt+B";
-    cfgLockdown.checked = !!cfg.lockdown;
     settingsAuth.classList.add("hidden");
     settingsForm.classList.remove("hidden");
     settingsForm.style.display = "flex";
@@ -215,7 +213,7 @@ async function saveSettings() {
         exit_pin: cfgPin.value.trim(),
         settings_pin: (cfgSettingsPin ? cfgSettingsPin.value.trim() : "") || "654321",
         app_version: activeAppVersion,
-        lockdown: cfgLockdown.checked,
+        lockdown: true,
         allowed_ssids: ssids,
         exit_shortcut: newShortcut,
       },

@@ -19,5 +19,5 @@ foreach ($t in $targets) {
 
 $outFile = Join-Path $dist "SHA256SUMS.txt"
 [System.IO.File]::WriteAllText($outFile, ($lines -join "`n") + "`n", [System.Text.UTF8Encoding]::new($false))
-Write-Output "Generated $outFile:"
+Write-Output "Generated ${outFile}:"
 $lines | ForEach-Object { Write-Output $_ }

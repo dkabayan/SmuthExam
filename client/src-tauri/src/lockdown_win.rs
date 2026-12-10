@@ -26,14 +26,14 @@ mod imp {
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         CallNextHookEx, CreateWindowExW, DefWindowProcW, DispatchMessageW, EnumWindows,
-        GetForegroundWindow, GetMessageW, GetSystemMetrics, GetWindow, GetWindowTextLengthW,
-        GetWindowThreadProcessId, IsWindowVisible, MessageBoxW, PostThreadMessageW,
-        RegisterClassW, SetWindowsHookExW, ShowWindow, TranslateMessage, UnhookWindowsHookEx,
-        CS_HREDRAW, CS_VREDRAW, GW_OWNER, HHOOK, IDOK, KBDLLHOOKSTRUCT, MB_ICONERROR,
-        MB_ICONWARNING, MB_OK, MB_OKCANCEL, MB_TOPMOST, MSG, SM_REMOTESESSION, SW_SHOW,
-        WH_KEYBOARD_LL, WM_APP, WM_HOTKEY, WM_KEYDOWN, WM_KEYUP, WM_QUIT, WM_SYSKEYDOWN,
-        WM_SYSKEYUP, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
-        WS_VISIBLE,
+        FindWindowW, GetClassNameW, GetForegroundWindow, GetMessageW, GetSystemMetrics, GetWindow,
+        GetWindowTextLengthW, GetWindowThreadProcessId, IsWindowVisible, MessageBoxW,
+        PostMessageW, PostThreadMessageW, RegisterClassW, SetWindowsHookExW, ShowWindow,
+        TranslateMessage, UnhookWindowsHookEx, CS_HREDRAW, CS_VREDRAW, GW_OWNER, HHOOK, IDOK,
+        KBDLLHOOKSTRUCT, MB_ICONERROR, MB_ICONWARNING, MB_OK, MB_OKCANCEL, MB_TOPMOST, MSG,
+        SM_REMOTESESSION, SW_SHOW, WH_KEYBOARD_LL, WM_APP, WM_CLOSE, WM_HOTKEY, WM_KEYDOWN,
+        WM_KEYUP, WM_QUIT, WM_SYSKEYDOWN, WM_SYSKEYUP, WNDCLASSW, WS_EX_NOACTIVATE,
+        WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
     };
 
     static HOOK_ACTIVE: AtomicBool = AtomicBool::new(false);
@@ -434,24 +434,33 @@ mod imp {
         found
     }
 
+    struct WindowScan {
+        pids: Vec<u32>,
+        explorer_hwnds: Vec<isize>,
+    }
+
     unsafe extern "system" fn enum_visible_windows_cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
         if IsWindowVisible(hwnd).as_bool()
             && GetWindow(hwnd, GW_OWNER).map(|o| o.0.is_null()).unwrap_or(true)
             && GetWindowTextLengthW(hwnd) > 0
         {
+            let scan = &mut *(lparam.0 as *mut WindowScan);
+            let mut cls = [0u16; 64];
+            let clen = GetClassNameW(hwnd, &mut cls);
+            let cls_name = String::from_utf16_lossy(&cls[..clen as usize]);
+            if cls_name == "CabinetWClass" || cls_name == "ExploreWClass" {
+                scan.explorer_hwnds.push(hwnd.0 as isize);
+            }
             let mut pid: u32 = 0;
             GetWindowThreadProcessId(hwnd, Some(&mut pid));
-            if pid != 0 {
-                let vec = &mut *(lparam.0 as *mut Vec<u32>);
-                if !vec.contains(&pid) {
-                    vec.push(pid);
-                }
+            if pid != 0 && !scan.pids.contains(&pid) {
+                scan.pids.push(pid);
             }
         }
         BOOL(1)
     }
 
-    /// Warn user to save their work, then force-close all open user-windowed apps.
+    /// Warn user to save their work, then force-close all open user-windowed apps and Explorer folders.
     /// Returns false if the user cancels.
     pub fn prompt_and_close_open_apps() -> bool {
         const PROTECTED: &[&str] = &[
@@ -479,11 +488,14 @@ mod imp {
         ];
 
         let self_pid = unsafe { GetCurrentProcessId() };
-        let mut window_pids: Vec<u32> = Vec::new();
+        let mut scan = WindowScan {
+            pids: Vec::new(),
+            explorer_hwnds: Vec::new(),
+        };
         unsafe {
             let _ = EnumWindows(
                 Some(enum_visible_windows_cb),
-                LPARAM(&mut window_pids as *mut Vec<u32> as isize),
+                LPARAM(&mut scan as *mut WindowScan as isize),
             );
         }
 
@@ -514,7 +526,7 @@ mod imp {
         }
 
         let mut app_names: Vec<String> = Vec::new();
-        for pid in &window_pids {
+        for pid in &scan.pids {
             if *pid == self_pid {
                 continue;
             }
@@ -525,13 +537,18 @@ mod imp {
             }
         }
 
-        if app_names.is_empty() {
+        let mut display_list = app_names.clone();
+        if !scan.explorer_hwnds.is_empty() {
+            display_list.push("File Explorer (jendela folder)".to_string());
+        }
+
+        if display_list.is_empty() {
             return true;
         }
 
-        let preview: Vec<String> = app_names.iter().take(8).cloned().collect();
-        let extra = if app_names.len() > 8 {
-            format!("\n...dan {} aplikasi lainnya", app_names.len() - 8)
+        let preview: Vec<String> = display_list.iter().take(8).cloned().collect();
+        let extra = if display_list.len() > 8 {
+            format!("\n...dan {} aplikasi lainnya", display_list.len() - 8)
         } else {
             String::new()
         };
@@ -554,6 +571,12 @@ mod imp {
             return false;
         }
 
+        for raw_hwnd in &scan.explorer_hwnds {
+            unsafe {
+                let _ = PostMessageW(HWND(*raw_hwnd as *mut _), WM_CLOSE, WPARAM(0), LPARAM(0));
+            }
+        }
+
         for (pid, name) in &all_procs {
             if *pid != self_pid && app_names.contains(name) {
                 unsafe {
@@ -566,6 +589,24 @@ mod imp {
         }
         std::thread::sleep(std::time::Duration::from_millis(250));
         true
+    }
+
+    /// Close Windows 10/11 Task View / Task Switcher overlay if opened (e.g. via 3-finger touchpad swipe).
+    pub fn dismiss_task_view() {
+        for cls in [
+            "MultitaskingViewFrame\0",
+            "TaskSwitcherWnd\0",
+            "XamlExplorerHostWindow\0",
+        ] {
+            let w: Vec<u16> = cls.encode_utf16().collect();
+            unsafe {
+                if let Ok(hwnd) = FindWindowW(PCWSTR(w.as_ptr()), None) {
+                    if !hwnd.0.is_null() && IsWindowVisible(hwnd).as_bool() {
+                        let _ = PostMessageW(hwnd, WM_CLOSE, WPARAM(0), LPARAM(0));
+                    }
+                }
+            }
+        }
     }
 
     /// Show native blocking error dialog.
@@ -791,6 +832,7 @@ mod imp {
     pub fn prompt_and_close_open_apps() -> bool {
         true
     }
+    pub fn dismiss_task_view() {}
     pub fn show_error_dialog(title: &str, message: &str) {
         let z = Command::new("zenity")
             .args(["--error", "--title", title, "--text", message])
@@ -877,6 +919,7 @@ mod imp {
     pub fn prompt_and_close_open_apps() -> bool {
         true
     }
+    pub fn dismiss_task_view() {}
     pub fn show_error_dialog(_title: &str, _message: &str) {}
     pub fn get_connected_ssid() -> Option<String> {
         None

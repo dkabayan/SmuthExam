@@ -6,7 +6,6 @@ const fPin = document.getElementById("f-pin");
 const fSettingsPin = document.getElementById("f-settings-pin");
 const fVer = document.getElementById("f-ver");
 const fSsids = document.getElementById("f-ssids");
-const fLockdown = document.getElementById("f-lockdown");
 const fFilename = document.getElementById("f-filename");
 const fDeeplink = document.getElementById("f-deeplink");
 const statusEl = document.getElementById("status");
@@ -24,7 +23,7 @@ function getConfigObj() {
     exit_pin: fPin.value.trim() || "123456",
     settings_pin: (fSettingsPin ? fSettingsPin.value.trim() : "") || "654321",
     app_version: fVer.value.trim() || "1.0",
-    lockdown: fLockdown.checked,
+    lockdown: true,
     allowed_ssids: ssids,
   };
 }
@@ -36,7 +35,6 @@ function loadConfigObj(cfg) {
   if (fSettingsPin) fSettingsPin.value = cfg.settings_pin || "654321";
   fVer.value = cfg.app_version || "1.0";
   fSsids.value = (cfg.allowed_ssids || []).join(", ");
-  fLockdown.checked = cfg.lockdown !== false;
   updateDeeplink();
 }
 
@@ -52,7 +50,7 @@ function updateDeeplink() {
   fDeeplink.value = "smuthexam://config?d=" + toBase64Url(compact);
 }
 
-[fUrl, fToken, fPin, fSettingsPin, fVer, fSsids, fLockdown].filter(Boolean).forEach((el) => {
+[fUrl, fToken, fPin, fSettingsPin, fVer, fSsids].filter(Boolean).forEach((el) => {
   el.addEventListener("input", updateDeeplink);
   el.addEventListener("change", updateDeeplink);
 });
