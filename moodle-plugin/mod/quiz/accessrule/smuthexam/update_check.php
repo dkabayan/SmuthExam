@@ -35,4 +35,5 @@ echo json_encode([
     'android_url'    => $andurl !== '' ? $andurl : ($ghbase . '/smuthexam.apk'),
     'windows_sha256' => $winsha,
     'android_sha256' => $andsha,
+    'notes'          => '',
 ], JSON_UNESCAPED_SLASHES);

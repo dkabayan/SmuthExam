@@ -27,6 +27,7 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebStorage
 import android.webkit.WebView
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -656,7 +657,19 @@ class MainActivity : TauriActivity() {
     }
   }
 
+  private fun cleanupCachedUpdateApk() {
+    try {
+      if (prefs().getBoolean("delete_apk_after_install", false)) {
+        val f = File(cacheDir, "smuthexam-update.apk")
+        if (f.exists()) f.delete()
+        prefs().edit().putBoolean("delete_apk_after_install", false).apply()
+      }
+    } catch (_: Exception) {
+    }
+  }
+
   private fun checkForUpdates() {
+    cleanupCachedUpdateApk()
     Thread {
       try {
         val current = BuildConfig.VERSION_NAME
@@ -664,6 +677,7 @@ class MainActivity : TauriActivity() {
         var remoteVer = ""
         var dlUrl = ""
         var expectedSha = ""
+        var releaseNotes = ""
 
         if (base.isNotEmpty()) {
           val raw = fetchHttpText("$base/mod/quiz/accessrule/smuthexam/update_check.php")
@@ -672,6 +686,7 @@ class MainActivity : TauriActivity() {
             remoteVer = obj.optString("version", "").trim()
             dlUrl = obj.optString("android_url", "").trim()
             expectedSha = obj.optString("android_sha256", "").trim().lowercase()
+            releaseNotes = obj.optString("notes", "").trim()
           }
         }
 
@@ -680,6 +695,7 @@ class MainActivity : TauriActivity() {
           if (ghRaw != null) {
             val obj = JSONObject(ghRaw)
             remoteVer = obj.optString("tag_name", "").trim()
+            releaseNotes = obj.optString("body", "").trim()
             var sumsUrl = ""
             val assets = obj.optJSONArray("assets")
             if (assets != null) {
@@ -708,22 +724,55 @@ class MainActivity : TauriActivity() {
         if (remoteVer.isNotEmpty() && dlUrl.isNotEmpty() && isNewerVersion(remoteVer, current)) {
           val cleanVer = remoteVer.trimStart('v', 'V')
           val shaToCheck = expectedSha
+          val notesText = if (releaseNotes.isNotEmpty()) releaseNotes else "Pembaruan SmuthExam siap dipasang. Pengaturan Anda akan tetap tersimpan."
           runOnUiThread {
             if (isFinishing || isDestroyed || isExiting) return@runOnUiThread
-            AlertDialog.Builder(this)
-              .setTitle("Pembaruan Tersedia (v$cleanVer)")
-              .setMessage("Versi baru SmuthExam tersedia (saat ini v$current). Pengaturan Anda akan tetap tersimpan.\n\nUnduh dan perbarui sekarang?")
-              .setPositiveButton("Perbarui") { d, _ ->
-                d.dismiss()
-                downloadAndInstallApk(dlUrl, shaToCheck)
-              }
-              .setNegativeButton("Nanti") { d, _ -> d.dismiss() }
-              .show()
+            showReadyToInstallDialog(cleanVer, notesText, dlUrl, shaToCheck)
           }
         }
       } catch (_: Exception) {
       }
     }.start()
+  }
+
+  private fun showReadyToInstallDialog(version: String, notes: String, dlUrl: String, expectedSha: String) {
+    val wrap = LinearLayout(this).apply {
+      orientation = LinearLayout.VERTICAL
+      setPadding(dp(20), dp(12), dp(20), dp(4))
+    }
+    val sub = TextView(this).apply {
+      text = "SmuthExam $version is available."
+      textSize = 15f
+      setTypeface(null, android.graphics.Typeface.BOLD)
+      setPadding(0, 0, 0, dp(10))
+    }
+    val notesView = TextView(this).apply {
+      text = notes
+      textSize = 13f
+    }
+    val scroll = ScrollView(this).apply {
+      addView(notesView)
+      layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(160))
+    }
+    val cbDelete = CheckBox(this).apply {
+      text = "Delete APK after installation"
+      isChecked = true
+      setPadding(0, dp(10), 0, 0)
+    }
+    wrap.addView(sub)
+    wrap.addView(scroll)
+    wrap.addView(cbDelete)
+
+    AlertDialog.Builder(this)
+      .setTitle("Ready to install")
+      .setView(wrap)
+      .setPositiveButton("Install") { d, _ ->
+        prefs().edit().putBoolean("delete_apk_after_install", cbDelete.isChecked).apply()
+        d.dismiss()
+        downloadAndInstallApk(dlUrl, expectedSha)
+      }
+      .setNegativeButton("Update later") { d, _ -> d.dismiss() }
+      .show()
   }
 
   private fun isNewerVersion(remote: String, current: String): Boolean {

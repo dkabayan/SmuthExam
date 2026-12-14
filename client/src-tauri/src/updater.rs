@@ -80,7 +80,7 @@ mod imp {
         None
     }
 
-    fn fetch_latest_info(moodle_url: &str) -> Option<(String, String, Option<String>)> {
+    fn fetch_latest_info(moodle_url: &str) -> Option<(String, String, Option<String>, String)> {
         let base = moodle_url.trim_end_matches('/');
         if !base.is_empty() {
             let moodle_ep = format!("{base}/mod/quiz/accessrule/smuthexam/update_check.php");
@@ -94,14 +94,16 @@ mod imp {
                 let sha = v["windows_sha256"]
                     .as_str()
                     .and_then(normalize_sha256);
+                let notes = v["notes"].as_str().unwrap_or("").trim().to_string();
                 if !ver.is_empty() && !url.is_empty() {
-                    return Some((ver, url, sha));
+                    return Some((ver, url, sha, notes));
                 }
             }
         }
 
         if let Some(v) = fetch_json(GH_API_LATEST) {
             let tag = v["tag_name"].as_str().unwrap_or("").trim().to_string();
+            let notes = v["body"].as_str().unwrap_or("").trim().to_string();
             let mut dl = String::new();
             let mut sums_url = String::new();
             if let Some(assets) = v["assets"].as_array() {
@@ -127,7 +129,7 @@ mod imp {
                 None
             };
             if !tag.is_empty() {
-                return Some((tag, dl, sha));
+                return Some((tag, dl, sha, notes));
             }
         }
 
@@ -170,7 +172,7 @@ mod imp {
     /// Returns true if an update installer was launched and the app should exit immediately.
     pub fn check_and_apply_update(moodle_url: &str) -> bool {
         let current = env!("CARGO_PKG_VERSION");
-        let Some((remote, dl_url, expected_sha)) = fetch_latest_info(moodle_url) else {
+        let Some((remote, dl_url, expected_sha, notes)) = fetch_latest_info(moodle_url) else {
             return false;
         };
         if !is_newer(&remote, current) {
@@ -178,10 +180,20 @@ mod imp {
         }
 
         let clean_ver = remote.trim_start_matches(['v', 'V']);
+        let short_notes: String = if notes.is_empty() {
+            "Pembaruan aplikasi siap dipasang. Pengaturan Anda akan tetap tersimpan.".to_string()
+        } else {
+            let s: String = notes.chars().take(480).collect();
+            if notes.chars().count() > 480 {
+                format!("{s}...")
+            } else {
+                s
+            }
+        };
         let prompt = format!(
-            "Versi baru SmuthExam (v{clean_ver}) tersedia (versi saat ini: v{current}).\n\nUnduh dan perbarui sekarang? Pengaturan Anda akan tetap tersimpan."
+            "SmuthExam {clean_ver} is available (current: {current}).\n\n{short_notes}\n\nKlik Yes untuk Install sekarang (file sementara otomatis dihapus), atau No untuk Update later."
         );
-        if !ask_yes_no("SmuthExam - Pembaruan Tersedia", &prompt) {
+        if !ask_yes_no("Ready to install - SmuthExam", &prompt) {
             return false;
         }
 
